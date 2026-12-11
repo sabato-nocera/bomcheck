@@ -11,7 +11,7 @@ import {
   type ComponentResult,
   type FieldState,
 } from '@bomcheck/checker/meta';
-import { Score, StateLegend, StatePill, formatBytes } from './ui';
+import { Score, StateKey, StatePill, formatBytes } from './ui';
 import { track } from './track';
 
 const PAGE = 50;
@@ -208,7 +208,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
 
       <div className="card">
         <h3>SBOM metadata</h3>
-        <StateLegend />
+        <StateKey />
         <table>
           <thead>
             <tr>

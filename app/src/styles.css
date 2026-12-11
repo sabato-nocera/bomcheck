@@ -123,3 +123,7 @@ table.heat td, table.heat th { border-bottom: none; }
 ol.stages { list-style: none; padding: 0; margin: 0.8rem 0 0; display: grid; gap: 0.35rem; }
 ol.stages > li { display: block; }
 ol.stages ul { margin: 0.2rem 0 0 2.2rem; }
+details.key { margin: 0.4rem 0 0.8rem; font-size: 0.85rem; }
+details.key summary { cursor: pointer; color: var(--accent); }
+table.key-table td { border-bottom: 1px solid var(--border); padding: 0.3rem 0.5rem; }
+table.key-table td:first-child { white-space: nowrap; width: 1%; }

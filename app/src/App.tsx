@@ -120,17 +120,11 @@ export function App() {
     <>
       <header className="topbar">
         <span className="brand">bomcheck</span>
-        <span className="muted small">CycloneDX 1.7 · CISA 2026</span>
-        <span className="spacer" />
-        <span className="muted small">Checks run in your browser; nothing is uploaded.</span>
       </header>
       <main>
         <div className="card">
           <h2>Check a BOM</h2>
-          <p className="muted small">
-            CycloneDX 1.7 JSON, up to 100 MB. Every check is recorded in this browser's log
-            {status?.startedAt ? ` (${status.checks} check(s) since ${formatTime(status.startedAt)})` : ''}.
-          </p>
+          <p className="muted small">CycloneDX 1.7 JSON, up to 100 MB.</p>
           {status && !status.persistent && (
             <Notice kind="error">This browser does not keep the log after the page is closed. Download the ZIP before leaving.</Notice>
           )}
