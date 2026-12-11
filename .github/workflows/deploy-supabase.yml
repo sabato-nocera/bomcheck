@@ -1,6 +1,6 @@
 # Applies the database setup, deploys the account-management function and prepares
 # the first administrator. Runs when supabase/ changes, or by hand from the Actions tab.
-# Skipped until the repository secrets are configured (see README).
+# Skipped (with a warning naming the missing secrets) until the secrets are configured.
 name: deploy-supabase
 on:
   push:
@@ -17,7 +17,25 @@ jobs:
       ready: ${{ steps.check.outputs.ready }}
     steps:
       - id: check
-        run: echo "ready=${{ secrets.SUPABASE_ACCESS_TOKEN != '' && secrets.SUPABASE_PROJECT_REF != '' && secrets.SUPABASE_DB_PASSWORD != '' && secrets.SUPABASE_SECRET_KEY != '' }}" >> "$GITHUB_OUTPUT"
+        env:
+          HAS_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' }}
+          HAS_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF != '' }}
+          HAS_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD != '' }}
+          HAS_URL: ${{ secrets.SUPABASE_URL != '' }}
+          HAS_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY != '' }}
+        run: |
+          missing=""
+          [ "$HAS_ACCESS_TOKEN" = true ] || missing="$missing SUPABASE_ACCESS_TOKEN"
+          [ "$HAS_PROJECT_REF" = true ] || missing="$missing SUPABASE_PROJECT_REF"
+          [ "$HAS_DB_PASSWORD" = true ] || missing="$missing SUPABASE_DB_PASSWORD"
+          [ "$HAS_URL" = true ] || missing="$missing SUPABASE_URL"
+          [ "$HAS_SECRET_KEY" = true ] || missing="$missing SUPABASE_SECRET_KEY"
+          if [ -n "$missing" ]; then
+            echo "::warning::Skipped: these repository secrets are missing:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
   deploy:
     needs: configured
     if: needs.configured.outputs.ready == 'true'
@@ -31,9 +49,9 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: latest
-      - run: supabase link --project-ref "$PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-      - run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD"
-      - run: supabase functions deploy admin-users --no-verify-jwt --project-ref "$PROJECT_REF"
+      - run: supabase link --project-ref "$PROJECT_REF"
+      - run: supabase db push --remote --yes --password "$SUPABASE_DB_PASSWORD"
+      - run: supabase functions deploy admin-users --no-verify-jwt --project-ref "$PROJECT_REF" --yes
       - uses: actions/setup-node@v7
         with:
           node-version: 22
