@@ -10,10 +10,13 @@ export interface StoredSummary {
   schemaErrors: number;
   /** Where checking stopped ('json' or 'standard'); absent when the data fields were checked. */
   stoppedAt?: 'json' | 'standard';
-  assessment: CheckResult['assessment'];
+  compliant: boolean;
+  /** Null when checking stopped before the data fields. */
+  compliance: number | null;
+  completeness: number | null;
   components: number;
   targetPresent: boolean;
-  elements: Pick<ElementSummary, 'id' | 'total' | 'asserted' | 'states'>[];
+  elements: Pick<ElementSummary, 'id' | 'total' | 'pass' | 'asserted' | 'states'>[];
   documentStates: Record<string, { state: string; form: string }>;
   byCategory: Record<string, { components: number; elements: Record<string, StateCounts> }>;
   /** Same as byCategory, per CycloneDX component type (at most 40 types). */
@@ -34,11 +37,13 @@ export function summarizeForStorage(r: CheckResult): StoredSummary {
     specVersion: r.input.specVersion,
     schemaValid: r.schema.valid,
     schemaErrors: r.schema.errorCount,
-    assessment: r.assessment,
+    compliant: r.compliant,
     stoppedAt: r.stoppedAt,
+    compliance: r.scores?.compliance ?? null,
+    completeness: r.scores?.completeness ?? null,
     components: r.stats.components,
     targetPresent: r.stats.targetPresent,
-    elements: r.elements.map(({ id, total, asserted, states }) => ({ id, total, asserted, states })),
+    elements: r.elements.map(({ id, total, pass, asserted, states }) => ({ id, total, pass, asserted, states })),
     documentStates,
     byCategory: r.byCategory,
     byType: Object.fromEntries(Object.entries(r.byType).slice(0, 40)),

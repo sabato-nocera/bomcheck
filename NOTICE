@@ -9,8 +9,8 @@ CycloneDX 1.7 JSON schemas (bom-1.7.schema.json, spdx.schema.json,
 jsf-0.82.schema.json, cryptography-defs.schema.json)
 https://github.com/CycloneDX/specification
 Copyright OWASP Foundation. Licensed under the Apache License, Version 2.0.
-Included in this distribution. scripts/fetch-schemas.mjs verifies their checksums
-and can retrieve missing copies.
+Downloaded at install time by scripts/fetch-schemas.mjs and bundled into the
+built web app; not stored in this repository.
 
 ------------------------------------------------------------------------------
 sbomqs - https://github.com/interlynk-io/sbomqs
@@ -53,5 +53,3 @@ Runtime libraries (installed from npm, under their own licences): ajv and
 ajv-formats (MIT), packageurl-js (MIT), spdx-expression-parse (MIT),
 spdx-license-ids (CC0-1.0), React (MIT), JSZip (MIT or GPL-3.0, used under
 MIT).
-Additional runtime libraries include jsonc-parser (MIT) and canonicalize
-(Apache-2.0). See THIRD-PARTY-NOTICES.txt for bundled dependencies.

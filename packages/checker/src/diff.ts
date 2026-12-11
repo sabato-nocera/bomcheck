@@ -1,6 +1,6 @@
 // Comparison between two check results (e.g. a group's consecutive uploads).
 import type { CheckResult, ComponentElementId, ComponentResult, DocumentElementId, FieldState } from './types.js';
-import { COMPONENT_ELEMENTS, DOCUMENT_ELEMENTS } from './summaries.js';
+import { COMPONENT_ELEMENTS, DOCUMENT_ELEMENTS } from './scores.js';
 
 export interface FieldChange {
   component?: string;
@@ -12,7 +12,9 @@ export interface FieldChange {
 }
 
 export interface ResultDiff {
-  targetPresent: [boolean, boolean];
+  /** Null where that check stopped before the data fields. */
+  scores: { compliance: [number | null, number | null]; completeness: [number | null, number | null] };
+  compliant: [boolean, boolean];
   schemaErrors: [number, number];
   componentsAdded: string[];
   componentsRemoved: string[];
@@ -28,10 +30,9 @@ const ORDER: Record<FieldState, number> = {
   'placeholder': 2,
   'invalid': 3,
   'declared-not-applicable': 4,
-  'declared-withheld': 6,
+  'declared-withheld': 5,
   'declared-unknown': 6,
   'asserted': 7,
-  'present': 6,
 };
 
 /** Key that survives regenerated bom-refs: type and name, numbered when repeated. */
@@ -91,7 +92,11 @@ export function diffResults(prev: CheckResult, curr: CheckResult): ResultDiff {
   for (const [k, c] of before) if (!after.has(k)) removed.push(label(c));
 
   return {
-    targetPresent: [prev.stats.targetPresent, curr.stats.targetPresent],
+    scores: {
+      compliance: [prev.scores?.compliance ?? null, curr.scores?.compliance ?? null],
+      completeness: [prev.scores?.completeness ?? null, curr.scores?.completeness ?? null],
+    },
+    compliant: [prev.compliant, curr.compliant],
     schemaErrors: [prev.schema.errorCount, curr.schema.errorCount],
     componentsAdded: added,
     componentsRemoved: removed,

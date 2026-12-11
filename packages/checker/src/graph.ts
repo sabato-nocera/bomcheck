@@ -6,7 +6,6 @@ export interface DependencyEntry {
   index: number;
   path: string;
   dependsOn?: string[];
-  providesOnly: boolean;
 }
 
 export interface Graph {
@@ -23,10 +22,23 @@ export interface Graph {
   diagnostics: Diagnostic[];
 }
 
-export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, string[]>, refs: Set<string>): Graph {
+export function collectServiceRefs(services: unknown, refs: Map<string, string[]>, path = 'services'): void {
+  const arr = asArray(services);
+  if (!arr) return;
+  arr.forEach((s, i) => {
+    const o = asObject(s);
+    const ref = asString(o?.['bom-ref']);
+    const p = `${path}[${i}]`;
+    if (ref) refs.set(ref, [...(refs.get(ref) ?? []), p]);
+    if (o?.services) collectServiceRefs(o.services, refs, `${p}.services`);
+  });
+}
+
+export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, string[]>): Graph {
   const diagnostics: Diagnostic[] = [];
   const entries = new Map<string, DependencyEntry>();
   const dependedBy = new Map<string, string[]>();
+  const refs = new Set(refPaths.keys());
 
   for (const [ref, paths] of refPaths) {
     if (paths.length > 1) {
@@ -53,18 +65,16 @@ export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, s
         path: `${path}.ref`,
       });
     }
-    for (const relation of ['dependsOn', 'provides']) {
-      asArray(o?.[relation])?.forEach((target, j) => {
-        if (typeof target === 'string' && !refs.has(target)) {
-          diagnostics.push({
-            severity: 'error',
-            code: 'dependency-unknown-ref',
-            message: `${path}.${relation}[${j}] "${target}" does not match the bom-ref of any component or service.`,
-            path: `${path}.${relation}[${j}]`,
-          });
-        }
-      });
-    }
+    asArray(o?.dependsOn)?.forEach((target, j) => {
+      if (typeof target === 'string' && !refs.has(target)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'dependency-unknown-ref',
+          message: `${path}.dependsOn[${j}] "${target}" does not match the bom-ref of any component or service.`,
+          path: `${path}.dependsOn[${j}]`,
+        });
+      }
+    });
     if (entries.has(ref)) {
       diagnostics.push({
         severity: 'warning',
@@ -75,7 +85,7 @@ export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, s
       return;
     }
     const dependsOn = asArray(o?.dependsOn)?.filter((x): x is string => typeof x === 'string');
-    entries.set(ref, { index: i, path, dependsOn, providesOnly: dependsOn === undefined && o?.provides !== undefined });
+    entries.set(ref, { index: i, path, dependsOn });
     for (const target of dependsOn ?? []) {
       dependedBy.set(target, [...(dependedBy.get(target) ?? []), ref]);
     }

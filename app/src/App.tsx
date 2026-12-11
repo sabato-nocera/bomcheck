@@ -26,8 +26,6 @@ interface Current {
   bytes: Uint8Array;
   result: CheckResult;
   entry: LogEntry;
-  companions: File[];
-  trustFile: File | null;
 }
 
 
@@ -36,8 +34,6 @@ let started = false;
 export function App() {
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
-  const [companions, setCompanions] = useState<File[]>([]);
-  const [trustFile, setTrustFile] = useState<File | null>(null);
   const [note, setNote] = useState('');
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
@@ -58,8 +54,8 @@ export function App() {
   const runCheck = async () => {
     if (!file || !note.trim()) return;
     setError('');
-    if (file.size + companions.reduce((n, f) => n + f.size, 0) + (trustFile?.size ?? 0) > MAX_BYTES) {
-      setError(`The combined input size exceeds ${formatBytes(MAX_BYTES)}.`);
+    if (file.size > MAX_BYTES) {
+      setError(`The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BYTES)}.`);
       track('check_refused', { file: file.name, bytes: file.size, reason: 'too-large' });
       return;
     }
@@ -68,8 +64,7 @@ export function App() {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sha256 = await sha256Hex(bytes);
       setStep('checking');
-      const supportingFiles = await Promise.all(companions.map(async f => ({ name: f.name, text: await f.text() })));
-      const out = await checkInWorker(bytes, sha256, trustFile ? await trustFile.text() : undefined, supportingFiles);
+      const out = await checkInWorker(bytes, sha256);
       setStep('saving');
       const detail: CheckDetail = {
         file: file.name,
@@ -82,7 +77,7 @@ export function App() {
         summary: out.summary,
       };
       const entry = await append('check', detail);
-      setCurrent({ fileName: file.name, bytes, result: out.result, entry, trustFile, companions });
+      setCurrent({ fileName: file.name, bytes, result: out.result, entry });
       setNote('');
       setFile(null);
       setInputKey((k) => k + 1);
@@ -107,10 +102,6 @@ export function App() {
       const bomName = current.fileName === 'log.json' || current.fileName === 'result.json' ? `bom-${current.fileName}` : current.fileName;
       zip.file(bomName, current.bytes);
       zip.file('log.json', JSON.stringify(log, null, 2));
-      if (current.trustFile) zip.file('evidence/trusted-author.json', await current.trustFile.arrayBuffer());
-      for (const [i, f] of current.companions.entries()) {
-        zip.file(`evidence/${i + 1}-${f.name.replace(/[^A-Za-z0-9._-]/g, '_')}`, await f.arrayBuffer());
-      }
       zip.file('result.json', JSON.stringify(current.result, null, 2));
       const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
       const base = current.fileName.replace(/\.json$/i, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'bom';
@@ -129,17 +120,11 @@ export function App() {
     <>
       <header className="topbar">
         <span className="brand">bomcheck</span>
-        <span className="muted small">CycloneDX 1.7 · CISA 2026</span>
-        <span className="spacer" />
-        <span className="muted small">Checks run in your browser; nothing is uploaded.</span>
       </header>
       <main>
         <div className="card">
           <h2>Check a BOM</h2>
-          <p className="muted small">
-            CycloneDX 1.7 JSON, up to 100 MB. Every check is recorded in this browser's log
-            {status?.startedAt ? ` (${status.checks} check(s) since ${formatTime(status.startedAt)})` : ''}.
-          </p>
+          <p className="muted small">CycloneDX 1.7 JSON, up to 100 MB.</p>
           {status && !status.persistent && (
             <Notice kind="error">This browser does not keep the log after the page is closed. Download the ZIP before leaving.</Notice>
           )}
@@ -156,13 +141,6 @@ export function App() {
               if (f) track('file_selected', { file: f.name, bytes: f.size, type: f.type });
             }}
           />
-          <label htmlFor="trusted-author">Trusted SBOM Author key (optional JSON file)</label>
-          <input id="trusted-author" type="file" accept=".json,application/json" disabled={busy}
-            onChange={e => setTrustFile(e.target.files?.[0] ?? null)} />
-          <p className="small muted">Select a public key and author name you trust independently to assess signature attribution.</p>
-          <label htmlFor="linked-boms">Referenced SBOMs (optional JSON files)</label>
-          <input id="linked-boms" type="file" multiple accept=".json,application/json" disabled={busy}
-            onChange={e => setCompanions(Array.from(e.target.files ?? []))} />
           <label htmlFor="note">What did you change since your previous check? (one sentence, required)</label>
           <textarea id="note" maxLength={500} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
           <div className="actions">
@@ -191,12 +169,12 @@ export function App() {
                     {zipping ? 'Preparing…' : 'Download ZIP'}
                   </button>
                   <p className="small muted" style={{ maxWidth: '16rem' }}>
-                    The checked BOM, supplied evidence files, this result, and the full history of checks and interactions in this browser.
+                    The BOM as checked, log.json and result.json.
                   </p>
                 </div>
               </div>
             </div>
-            <ResultView key={current.entry.seq} result={current.result} checkSeq={current.entry.seq} />
+            <ResultView result={current.result} checkSeq={current.entry.seq} />
           </div>
         )}
       </main>

@@ -5,12 +5,13 @@ import {
   DOCUMENT_ELEMENTS,
   DOCUMENT_LABELS,
   FIELD_STATES,
+  UNSCORED,
   type CheckResult,
   type ComponentElementId,
   type ComponentResult,
   type FieldState,
 } from '@bomcheck/checker/meta';
-import { StateLegend, StatePill, formatBytes } from './ui';
+import { Score, StateKey, StatePill, formatBytes } from './ui';
 import { track } from './track';
 
 const PAGE = 50;
@@ -26,6 +27,13 @@ const SHORT: Record<ComponentElementId, string> = {
   dependencies: 'Dependencies',
 };
 
+function reasons(r: CheckResult): string[] {
+  const out: string[] = [];
+  if (r.stats.components === 0) out.push('no components');
+  for (const e of r.elements) if (e.scored && e.pass < e.total) out.push(`${e.label}: ${e.total - e.pass} of ${e.total} not satisfied`);
+  return out;
+}
+
 function Mark({ ok }: { ok: boolean | null }) {
   const [cls, sym, label] = ok === null ? ['tone-neutral', '–', 'not checked'] : ok ? ['tone-good', '✓', 'passed'] : ['tone-critical', '✗', 'failed'];
   return (
@@ -35,7 +43,7 @@ function Mark({ ok }: { ok: boolean | null }) {
   );
 }
 
-/** The three stages: JSON, CycloneDX 1.7, Data Fields. */
+/** The three stages: JSON, CycloneDX 1.7, CISA 2026 data fields. */
 function Stages({ result }: { result: CheckResult }) {
   const json = result.stoppedAt !== 'json';
   const standard = json ? !result.stoppedAt : null;
@@ -59,7 +67,7 @@ function Stages({ result }: { result: CheckResult }) {
         )}
       </li>
       <li>
-        <Mark ok={standard} /> <strong>2. CycloneDX 1.7</strong>: {standard === null ? 'not checked' : standard ? 'schema and reference checks passed' : 'does not conform'}
+        <Mark ok={standard} /> <strong>2. CycloneDX 1.7</strong>: {standard === null ? 'not checked' : standard ? 'conforms to the schema and the standard' : 'does not conform'}
         {problems.length > 0 && (
           <ul className="small">
             {problems.map((p, i) => (
@@ -69,8 +77,8 @@ function Stages({ result }: { result: CheckResult }) {
         )}
       </li>
       <li>
-        <Mark ok={standard ? true : null} /> <strong>3. Data Fields</strong>:{' '}
-        {standard ? 'checked' : json ? 'outside this assessment until the CycloneDX 1.7 JSON checks pass' : 'not checked'}
+        <Mark ok={standard ? true : null} /> <strong>3. CISA 2026 data fields</strong>:{' '}
+        {standard ? 'checked' : json ? 'not checked, because the file does not conform to CycloneDX 1.7' : 'not checked'}
       </li>
     </ol>
   );
@@ -138,19 +146,19 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
     track('filter_changed', { check: checkSeq, filter: name, value });
   };
 
-  if (result.stoppedAt || !result.document || !result.assessment) {
+  if (result.stoppedAt || !result.document || !result.scores) {
     return (
       <div>
         <div className="card">
           <div className="row">
             <div className="grow">
-              <h2>Assessment of SBOM Minimum Elements</h2>
+              <h2>Result</h2>
               <p className="muted small">
                 {formatBytes(result.input.bytes)}, rules {result.tool.rules}.
               </p>
             </div>
             <div>
-              <span className="badge no">Data Fields not assessed</span>
+              <span className="badge no">✗ Not compliant</span>
             </div>
           </div>
           <Stages result={result} />
@@ -160,7 +168,9 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
     );
   }
   const document = result.document;
-  const { signature, target, fields, linkedBoms } = result.assessment;
+  const scores = result.scores;
+
+  const why = reasons(result);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice(page * PAGE, page * PAGE + PAGE);
   const noteCount = result.components.reduce((n, c) => n + c.notes.length, 0);
@@ -170,30 +180,35 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
       <div className="card">
         <div className="row">
           <div className="grow">
-            <h2>Assessment of SBOM Minimum Elements</h2>
+            <h2>Result</h2>
             <p className="muted small">
               {formatBytes(result.input.bytes)}, {result.stats.components} component(s), rules {result.tool.rules}.
             </p>
           </div>
+          <div>
+            <span className={`badge ${result.compliant ? 'yes' : 'no'}`}>{result.compliant ? '✓ Compliant' : '✗ Not compliant'}</span>
+          </div>
         </div>
-        <dl className="assessment">
-          <dt>Target component</dt>
-          <dd>{target ? target.name || target.path : 'Unidentified. Component Data for the target remains open.'}</dd>
-          <dt>SBOM Author Signature</dt>
-          <dd>{signature.presence === 'absent' ? 'Missing. ' : 'Present. '}{signature.detail}</dd>
-          <dt>Explicitly Identifying Unknown Information</dt>
-          <dd>{fields['declared-unknown']} unknown to the SBOM author · {fields['declared-withheld']} withheld by the SBOM author · {fields.missing} missing without a declaration</dd>
-        </dl>
-        {linkedBoms.length > 0 && <details open>
-          <summary>Referenced SBOMs ({linkedBoms.length})</summary>
-          <ul>{linkedBoms.map(link => <li key={link.path}>{link.url} · {link.path} · {link.detail ?? "Not assessed"} {link.file && <strong>{link.file}</strong>}{link.fields && <span> · target {link.target ?? "unidentified"} · {link.fields.missing} missing · {link.fields['declared-unknown']} unknown · {link.fields['declared-withheld']} withheld · signature {link.signature?.presence} ({link.signature?.verification})</span>}</li>)}</ul>
-        </details>}
+        <div className="scores">
+          <Score label="CISA compliance" value={scores.compliance} sub="asserted, declared unknown and withheld count" />
+          <Score label="Information completeness" value={scores.completeness} sub="only asserted values count" />
+        </div>
+        {why.length > 0 && (
+          <details className="small" style={{ marginTop: '0.6rem' }}>
+            <summary>Not satisfied ({why.length})</summary>
+            <ul>
+              {why.map((w, i) => (
+                <li key={i}>{w}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         <Stages result={result} />
       </div>
 
       <div className="card">
-        <h3>SBOM Metadata</h3>
-        <StateLegend />
+        <h3>SBOM metadata</h3>
+        <StateKey />
         <table>
           <thead>
             <tr>
@@ -211,6 +226,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
                 <tr key={id}>
                   <td>
                     {DOCUMENT_LABELS[id]}
+                    {UNSCORED.has(id) && <div className="muted small">required by CISA; not scored in this course</div>}
                   </td>
                   <td>
                     <StatePill state={f.state} long />
@@ -230,13 +246,13 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
       </div>
 
       <div className="card">
-        <h3>Component Data</h3>
+        <h3>Component data: totals</h3>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>CISA 2026 element</th>
-                <th className="num">Components assessed</th>
+                <th className="num">Satisfied</th>
                 {FIELD_STATES.map((s) => (
                   <th key={s} className="num">
                     <StatePill state={s} />
@@ -251,7 +267,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
                   <tr key={e.id}>
                     <td>{e.label}</td>
                     <td className="num">
-                      {e.total}
+                      {e.pass}/{e.total}
                     </td>
                     {FIELD_STATES.map((s) => (
                       <td key={s} className="num">

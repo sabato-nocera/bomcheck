@@ -3,4 +3,7 @@ dist/
 *.log
 .env
 .env.*
+# Downloaded at install time (scripts/fetch-schemas.mjs), with checksums.
+packages/checker/schemas/*.json
 packages/checker/scratch/
+package-lock.json

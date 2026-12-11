@@ -93,7 +93,7 @@ export function checkDocument(
   if (bom.signature === undefined) signature = missing(L.sbomAuthorSignature, 'signature');
   else if (!sig || isBlank(sig)) signature = empty(L.sbomAuthorSignature, 'signature', bom.signature);
   else if (asString(sig.value) || asArray(sig.signers)?.length || asArray(sig.chain)?.length) {
-    signature = result('present', sig.value ? 'jsf' : sig.signers ? 'jsf:signers' : 'jsf:chain', 'signature', [
+    signature = result('asserted', sig.value ? 'jsf' : sig.signers ? 'jsf:signers' : 'jsf:chain', 'signature', [
       `${L.sbomAuthorSignature}: a JSF signature is present; it is not cryptographically verified.`,
     ], asString(sig.algorithm));
   } else signature = invalid(L.sbomAuthorSignature, 'signature', sig, 'the signature has no value, signers or chain');

@@ -4,17 +4,15 @@ This folder contains 122 example files for trying bomcheck. They were built by *
 
 `catalog.csv` (also `catalog.json`) lists every file with its expected outcome and the outcome bomcheck actually produced. The `matches` column says whether the two agree.
 
-For nine short worked examples, start with the answer key in the sibling quick-assessment directory.
-
 ## How bomcheck checks a file
 
 bomcheck works in three stages and stops at the first one that fails:
 
 1. **JSON**: the file must be a JSON object.
 2. **CycloneDX 1.7**: the file must be valid against the official JSON schema and have `specVersion` "1.7". Every `bom-ref` must be unique, and every dependency reference must point to an existing `bom-ref`.
-3. **CISA 2026 data fields**: SBOM Metadata and Component Data are assessed for the target and enumerated subcomponents. Counts show the individual field states.
+3. **CISA 2026 data fields**: the document and every component are checked, and both scores and the badge are computed.
 
-If a file fails stage 1 or 2, the data fields are not checked.
+If a file fails stage 1 or 2, the data fields are not checked and there are no scores.
 
 ## Specification
 
@@ -45,7 +43,7 @@ All other choices are tested by changing exactly one choice of R00.
 | CISA element | Choices |
 |---|---|
 | SBOM Author | `metadata.authors` (normal) · `metadata.manufacturer` · tools only · supplier only · placeholder · empty · declared unknown (marker) |
-| SBOM Author Signature | absent in the base example · JSF signature present [single] |
+| SBOM Author Signature | absent (normal; reported, not scored) · JSF signature present [single] |
 | SBOM Generation Context | phase "build" (normal) · "pre-build" · custom lifecycle · missing · empty list |
 | SBOM Timestamp | UTC (normal) · with offset · in the future · missing · no time zone [error] · date only [error] |
 | SBOM Tool Name / Version | tool component with name and version (normal) · no version · version NOASSERTION · legacy tools array · tool as a service · placeholder name · no tools |
@@ -82,8 +80,8 @@ These frames combine several choices, the way student projects tend to:
 
 ## Reference frames
 
-- **R00** is the base: a smart thermostat with firmware, FreeRTOS, mbedtls, a sensor driver, an ESP32-S3, an ML model and a dataset. The signature is missing. Device hashes and licences include explicit declarations of unknown information.
-- **R01** is software only, with SBOM Author Signature missing and the remaining field observations asserted.
+- **R00** is the base: a smart thermostat with firmware, FreeRTOS, mbedtls, a sensor driver, an ESP32-S3, an ML model and a dataset. Every CISA field is satisfied. The device hashes and licences are declared unknown, so it is compliant but not 100% complete.
+- **R01** is software only, with every field asserted, so it scores 100 for completeness.
 
 ## Files
 

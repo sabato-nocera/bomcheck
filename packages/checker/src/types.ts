@@ -1,9 +1,8 @@
 // Result types for bomcheck.
 // A "field" is one CISA 2026 data field, either at document level or for one component.
 
-/** The states a CISA data field can be in. */
+/** The eight states a CISA data field can be in. */
 export type FieldState =
-  | 'present' // an embedded signature awaiting verification or author attribution
   | 'asserted' // a value that passes the format checks
   | 'declared-unknown' // the author states the value is unknown to them
   | 'declared-withheld' // the author states the value is known but deliberately not given
@@ -15,7 +14,6 @@ export type FieldState =
 
 export const FIELD_STATES: FieldState[] = [
   'asserted',
-  'present',
   'declared-unknown',
   'declared-withheld',
   'declared-not-applicable',
@@ -24,6 +22,13 @@ export const FIELD_STATES: FieldState[] = [
   'empty',
   'missing',
 ];
+
+/** States that satisfy a CISA 2026 element (CISA allows explicit unknown and withheld information). */
+export const PASSING_STATES: ReadonlySet<FieldState> = new Set<FieldState>([
+  'asserted',
+  'declared-unknown',
+  'declared-withheld',
+]);
 
 export type MarkerKind = 'unknown' | 'withheld' | 'not-applicable';
 
@@ -108,8 +113,12 @@ export interface ElementSummary {
   id: ElementId;
   label: string;
   level: 'document' | 'component';
+  /** Whether the element counts towards the scores (the signature does not). */
+  scored: boolean;
   /** 1 for document-level elements; number of components for component-level elements. */
   total: number;
+  /** Items in a passing state (asserted, declared unknown, declared withheld). */
+  pass: number;
   /** Items in the asserted state. */
   asserted: number;
   states: StateCounts;
@@ -149,12 +158,15 @@ export interface CheckResult {
   byCategory: Record<Category, { components: number; elements: Record<ComponentElementId, StateCounts> }>;
   /** Field states per CycloneDX component type and component-level element. */
   byType: Record<string, { components: number; elements: Record<ComponentElementId, StateCounts> }>;
-  assessment: {
-    target: { path: string; name?: string; bomRef?: string } | null;
-    signature: SignatureAssessment;
-    fields: StateCounts;
-    linkedBoms: LinkedBom[];
+  /** Null when checking stopped before the data fields. */
+  scores: {
+    /** 0–100: share of required CISA elements satisfied (asserted, declared unknown or withheld count). */
+    compliance: number;
+    /** 0–100: same, but only asserted values count. */
+    completeness: number;
   } | null;
+  /** Conforms to CycloneDX 1.7, lists components, and every scored element is satisfied for every item. */
+  compliant: boolean;
   /** Document-level diagnostics (duplicates, graph problems, completeness declarations, markers). */
   diagnostics: Diagnostic[];
   /** Completeness declarations found in compositions. */
@@ -173,27 +185,4 @@ export interface CheckOptions {
   lineNumbers?: boolean;
   /** Size of the input in bytes, if known (avoids re-encoding large texts). */
   bytes?: number;
-}
-
-export interface SignatureAssessment {
-  presence: 'absent' | 'present';
-  verification: 'not-performed' | 'verified' | 'failed';
-  attribution: 'not-established' | 'matched-trusted-author';
-  detail: string;
-}
-
-export interface TrustedAuthor {
-  author: string;
-  publicKey: JsonWebKey;
-}
-
-export interface LinkedBom {
-  path: string;
-  url: string;
-  assessed: boolean;
-  file?: string;
-  detail?: string;
-  fields?: StateCounts;
-  signature?: SignatureAssessment;
-  target?: string;
 }

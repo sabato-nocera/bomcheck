@@ -5,6 +5,6 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
-  worker: { format: 'iife' },
-  build: { license: true, target: 'es2022', chunkSizeWarningLimit: 2500 },
+  worker: { format: 'es' },
+  build: { target: 'es2022', chunkSizeWarningLimit: 2500 },
 });
