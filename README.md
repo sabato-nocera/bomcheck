@@ -1,68 +1,45 @@
 # bomcheck
 
-bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A student picks a CycloneDX 1.7 JSON BOM and writes one sentence about what changed. bomcheck then validates the file against the official CycloneDX 1.7 JSON schema and checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI).
+**Open `bomcheck.html` after extracting the ZIP.** It contains the complete browser application, worker and CycloneDX 1.7 schemas. The first exercise uses the files in [quick-assessment](quick-assessment/README.md). No installation or server is needed for this exercise.
 
-bomcheck works in three stages and stops at the first that fails:
-1. Is the file valid JSON?
-2. Does it conform to CycloneDX 1.7?
-3. Only if both pass, are the CISA data fields filled in?
+## First check
 
-Everything runs in the student's browser. There is no server, no account and nothing is uploaded.
+1. Select `quick-assessment/02-signed.cdx.json` as the BOM. Enter a note such as “First signature check” and choose **Check**.
+2. The signature verifies using the embedded key. Attribution to an independently trusted SBOM Author remains open.
+3. Select the same BOM again and choose `demo-trusted-author.json` under **Trusted SBOM Author key**. Enter a note and check again. The verified signature now matches **Thermal Systems Lab**.
+4. Keep that key selected and check `03-modified-after-signing.cdx.json`. The JSON and schema checks succeed. The **SBOM Author Signature** finding changes to failed.
 
-The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md), and how bomcheck was tested in [docs/test-report.md](docs/test-report.md).
+## What is assessed
 
-The [examples](examples) folder holds 122 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
+The report uses the **SBOM Metadata** and **Component Data** fields in Appendix A of the July 2026 *Minimum Elements for a Software Bill of Materials (SBOM)*. It also reports **Explicitly Identifying Unknown Information**. It covers CycloneDX 1.7 JSON and the evidence selected for this check.
 
-## What students get
+- **SBOM Author Signature** reports presence, cryptographic verification and attribution to the SBOM Author separately. The verifier supports a single ES256 JSF signature over the entire document. See [the verification rules](docs/rules.md).
+- **Component Data** covers the target in `metadata.component`, the inventory in `components`, and their nested components. An unidentified target remains visible alongside the findings for enumerated subcomponents.
+- **Component Dependency Relationship** distinguishes operational dependencies, explicit empty entries, incoming relationships, implementation relationships and unstated dependencies. Referenced SBOMs can be supplied as companion files.
+- **Explicitly Identifying Unknown Information** distinguishes information unknown to the SBOM author, information withheld by the SBOM author and omissions. Select a component row to see the field and the recorded reason.
 
-- **The result**:
-  - both scores (CISA compliance and information completeness) and the Compliant badge
-  - the schema errors with line numbers
-  - the state of every CISA field for the document and for every component
-  - neutral diagnostics
-- **A ZIP to hand in**, one per check, containing:
-  - the BOM exactly as checked
-  - `result.json`: the full result they saw
-  - `log.json`: the browser's log
+Counts describe field observations. A two-component BOM has 25 observations across the 17 Data Fields, comprising nine SBOM Metadata observations and eight per component. The tool issues no overall compliance verdict.
 
-Students keep the ZIP and hand it in themselves.
+## Results and hand-in
 
-## The log
+**Download ZIP** includes the checked BOM, `result.json`, any selected evidence files, and `log.json`. The log contains the full check and interaction history available to this browser for this site, including earlier filenames and notes. Download the ZIP before leaving if the result is needed for submission. Browser policies determine storage availability and lifetime. Checks run locally.
 
-The browser keeps a log in its own storage (IndexedDB) for this site. It records:
+Results and new log summaries carry the rules version `cisa2026-cdx1.7-r4`. Historical entries retain their original format. In r4, `assessment` replaces r3’s score and badge fields. A null assessment means checking stopped during JSON, schema or reference validation. The `schema.valid` flag describes JSON Schema validation alone. A duplicate or dangling reference can stop the assessment even when that flag is true.
 
-- **Every check**: time, file name, size, SHA-256, the note, both scores, the badge, the field states per element and per component type, and the rules version.
-- **Interaction events**:
-  - page opened, shown or hidden, plus a heartbeat every minute while visible
-  - file selected
-  - filters changed and components opened
-  - errors
-  - ZIP downloads
+## Source, tests and deployment
 
-The page never clears the log. Clearing the browser's site data starts a new log, whose first entry records when it began. Each browser has its own log, so a student who uses two computers hands in two different logs. In a private window the log lasts only until the window closes, and the page warns about this.
-
-Each entry has a hash chain field:
-
-```
-hash = SHA-256( JSON.stringify([seq, at, kind, detail, prev]) )   (hex)
-```
-
-Here `prev` is the previous entry's hash, and `""` for the first entry (`log_started`). If an entry is edited or removed by hand, the chain no longer matches. This catches casual edits; it is not proof against a determined student.
-
-## Publishing
-
-The `deploy-app` workflow builds the page and publishes it on GitHub Pages on every push to `main`. In **Settings → Pages**, **Source** must be set to **GitHub Actions**. No secrets are needed.
-
-## Development
+The source uses Node.js 22.12+ or 24, npm workspaces, React, TypeScript and Vite. The ZIP includes pinned dependencies in the lockfile and checksum-verified schema files. From the directory containing this README:
 
 ```sh
-npm install          # also downloads the CycloneDX 1.7 schemas and verifies their checksums
-npm test             # checker tests, including the 122 example BOMs in examples/
-npm -w packages/checker run examples -- ../../examples   # regenerate examples/ after changing the frames or the rules
-npm run build        # the web page, in app/dist
-npm -w app run dev   # local dev server
+npm ci
+npm test
+npm -w packages/checker run typecheck
+npm run build
+npm -w app run dev
 ```
 
-## Licence
+The build produces `app/dist` for hosting and `bomcheck.html` for offline use. The GitHub Actions workflows test the source and build the Pages site. To regenerate the [122-case catalog](examples/README.md) from the authored test cases, run `npm -w packages/checker run examples -- ../../examples`.
 
-Apache-2.0. Some checks are ported from sbom-tools (MIT) and sbomqs (Apache-2.0), and the CycloneDX schemas are Apache-2.0. See [NOTICE](NOTICE).
+In TypeScript, use `await assessBom(text, options, trustedAuthor)` for a file assessment including verification. The synchronous `checkBom` entry point records structural findings and signature presence only. For optional companion files, call `await assessLinks(result, files, options, trustedAuthor)`. See [rules](docs/rules.md) and [test results](docs/test-report.md).
+
+Apache-2.0. See LICENSE, NOTICE and THIRD-PARTY-NOTICES.txt.

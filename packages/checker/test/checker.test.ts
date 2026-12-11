@@ -28,20 +28,18 @@ function bom(component: Record<string, unknown>, extra: Record<string, unknown> 
 const comp = (r: CheckResult) => r.components.find((c) => c.path === 'components[0]')!;
 
 describe('fixtures', () => {
-  it('scores the good sample and explains why it is not fully compliant', () => {
+  it('records the sample’s field states and disclosures', () => {
     const r = checkBom(fixture('good.cdx.json'), { now: NOW });
     expect(r.schema.valid).toBe(true);
     expect(r.document!.dataFormatVersion.state).toBe('asserted');
     expect(r.document!.toolVersion.state).toBe('declared-unknown');
-    // Hardware licences declared not applicable: not a CISA option, so not compliant.
-    expect(r.compliant).toBe(false);
     const sensor = r.components.find((c) => c.name === 'BME280')!;
     expect(sensor.category).toBe('hardware');
     expect(sensor.fields.license.state).toBe('declared-not-applicable');
     expect(sensor.fields.hashValue.state).toBe('declared-unknown');
     expect(sensor.fields.identifiers.form).toBe('cpe+cdx:device:sku');
     expect(r.components.find((c) => c.type === 'data')!.fields.identifiers.state).toBe('declared-withheld');
-    expect(r.scores!.compliance).toBeGreaterThan(r.scores!.completeness);
+    expect(r.assessment!.fields['declared-withheld']).toBeGreaterThan(0);
   });
 
   it('stops at the standard stage when the file does not conform to CycloneDX 1.7', () => {
@@ -50,9 +48,8 @@ describe('fixtures', () => {
     expect(r.schema.valid).toBe(false);
     expect(r.schema.errorCount).toBe(3);
     expect(r.document).toBeNull();
-    expect(r.scores).toBeNull();
+    expect(r.assessment).toBeNull();
     expect(r.components).toEqual([]);
-    expect(r.compliant).toBe(false);
     const codes = r.diagnostics.map((d) => d.code);
     expect(codes).toEqual(expect.arrayContaining(['spec-version', 'duplicate-bom-ref', 'dependency-unknown-ref']));
     expect(r.diagnostics.find((d) => d.code === 'duplicate-bom-ref')!.line).toBe(11);
@@ -82,7 +79,6 @@ describe('fixtures', () => {
     expect(flask!.fields.hashAlgorithm.form).toBe('not-approved');
     expect(flask!.fields.dependencies.form).toBe('no-bom-ref');
     expect(r.diagnostics.map((x) => x.code)).toEqual(expect.arrayContaining(['marker-unrecognised', 'no-target']));
-    expect(r.compliant).toBe(false);
   });
 });
 
@@ -196,19 +192,20 @@ describe('field states', () => {
   });
 });
 
-describe('scores and badge', () => {
-  it('gives a fully filled BOM 100 and the badge', () => {
+describe('Data Fields', () => {
+  it('identifies an unsigned BOM even when every other field is asserted', () => {
     const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91';
     const doc = JSON.parse(
       bom({ manufacturer: { name: 'Lib Org' }, purl: 'pkg:npm/lib@1.0.0', hashes: [{ alg: 'SHA-256', content: sha }], licenses: [{ license: { id: 'MIT' } }] }),
     );
     Object.assign(doc.metadata.component, { purl: 'pkg:generic/app@1', hashes: [{ alg: 'SHA-256', content: sha }], licenses: [{ license: { id: 'MIT' } }] });
     const r = checkBom(JSON.stringify(doc), { now: NOW });
-    expect(r.scores).toEqual({ compliance: 100, completeness: 100 });
-    expect(r.compliant).toBe(true);
+    expect(r.assessment!.signature.presence).toBe('absent');
+    expect(r.assessment!.fields.missing).toBe(1);
+    expect(r.elements).toHaveLength(17);
   });
 
-  it('never awards the badge to an invalid file', () => {
+  it('records a parsing failure for an invalid file', () => {
     expect(checkBom('{"bomFormat": "CycloneDX"', { now: NOW }).input.parsed).toBe(false);
   });
 });

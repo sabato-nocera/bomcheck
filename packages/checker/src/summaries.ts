@@ -1,4 +1,4 @@
-// Element summaries and the two scores.
+// Counts of field observations at document and component level.
 import type {
   Category,
   CheckResult,
@@ -10,10 +10,10 @@ import type {
   FieldState,
   StateCounts,
 } from './types.js';
-import { FIELD_STATES, PASSING_STATES } from './types.js';
-import { COMPONENT_ELEMENTS, COMPONENT_LABELS, DOCUMENT_ELEMENTS, DOCUMENT_LABELS, UNSCORED } from './meta.js';
+import { FIELD_STATES } from './types.js';
+import { COMPONENT_ELEMENTS, COMPONENT_LABELS, DOCUMENT_ELEMENTS, DOCUMENT_LABELS } from './meta.js';
 
-export { COMPONENT_ELEMENTS, DOCUMENT_ELEMENTS, UNSCORED };
+export { COMPONENT_ELEMENTS, DOCUMENT_ELEMENTS };
 
 
 export function zeroCounts(): StateCounts {
@@ -22,20 +22,16 @@ export function zeroCounts(): StateCounts {
 
 function summarise(id: string, label: string, level: 'document' | 'component', fields: FieldResult[]): ElementSummary {
   const states = zeroCounts();
-  let pass = 0;
   let asserted = 0;
   for (const f of fields) {
     states[f.state]++;
-    if (PASSING_STATES.has(f.state)) pass++;
     if (f.state === 'asserted') asserted++;
   }
   return {
     id: id as ElementSummary['id'],
     label,
     level,
-    scored: !UNSCORED.has(id),
     total: fields.length,
-    pass,
     asserted,
     states,
   };
@@ -44,7 +40,7 @@ function summarise(id: string, label: string, level: 'document' | 'component', f
 export function buildSummaries(
   document: Record<DocumentElementId, FieldResult>,
   components: ComponentResult[],
-): Pick<CheckResult, 'elements' | 'byCategory' | 'byType' | 'scores'> {
+): Pick<CheckResult, 'elements' | 'byCategory' | 'byType'> {
   const elements: ElementSummary[] = [
     ...DOCUMENT_ELEMENTS.map((id) => summarise(id, DOCUMENT_LABELS[id], 'document', [document[id]])),
     ...COMPONENT_ELEMENTS.map((id) => summarise(id, COMPONENT_LABELS[id], 'component', components.map((c) => c.fields[id]))),
@@ -67,13 +63,5 @@ export function buildSummaries(
     }
   }
 
-  // Each scored element counts equally; a component-level element counts the share of components.
-  const scored = elements.filter((e) => e.scored);
-  const share = (num: number, den: number) => (den === 0 ? 0 : num / den);
-  const compliance = scored.reduce((acc, e) => acc + share(e.pass, e.total), 0) / scored.length;
-  const completeness = scored.reduce((acc, e) => acc + share(e.asserted, e.total), 0) / scored.length;
-  // Rounded down to one decimal, so a score shows 100 only when nothing is missing.
-  const round = (x: number) => Math.floor(x * 1000 + 1e-9) / 10;
-
-  return { elements, byCategory, byType, scores: { compliance: round(compliance), completeness: round(completeness) } };
+  return { elements, byCategory, byType };
 }

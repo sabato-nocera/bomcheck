@@ -83,11 +83,6 @@ tr.clickable:hover { background: var(--surface-2); }
 .legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; font-size: 0.85rem; color: var(--text-2); margin: 0.5rem 0; }
 .legend-item { display: inline-flex; align-items: center; gap: 0.35rem; }
 
-.scores { display: flex; gap: 1rem; flex-wrap: wrap; align-items: stretch; }
-.score { border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem 1rem; min-width: 11rem; }
-.score-value { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.score-label { font-weight: 600; }
-.score-sub { color: var(--text-2); font-size: 0.85rem; }
 .badge { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.8rem; border-radius: 999px; font-weight: 700; border: 2px solid; }
 .badge.yes { color: #0b6b1d; border-color: var(--good); background: var(--good-bg); }
 .badge.no { color: #9e1f20; border-color: var(--critical); background: var(--critical-bg); }
@@ -123,7 +118,6 @@ table.heat td, table.heat th { border-bottom: none; }
 ol.stages { list-style: none; padding: 0; margin: 0.8rem 0 0; display: grid; gap: 0.35rem; }
 ol.stages > li { display: block; }
 ol.stages ul { margin: 0.2rem 0 0 2.2rem; }
-details.key { margin: 0.4rem 0 0.8rem; font-size: 0.85rem; }
-details.key summary { cursor: pointer; color: var(--accent); }
-table.key-table td { border-bottom: 1px solid var(--border); padding: 0.3rem 0.5rem; }
-table.key-table td:first-child { white-space: nowrap; width: 1%; }
+
+.assessment dt { font-weight: 600; margin-top: .8rem; }
+.assessment dd { margin: .2rem 0 .6rem; overflow-wrap: anywhere; }

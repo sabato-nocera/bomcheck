@@ -55,7 +55,7 @@ export function sentinelResult(label: string, path: string, sentinel: string, va
 /** Apply a bomcheck marker on top of what the value itself says. */
 export function withMarker(r: Built, marker: Marker | undefined, label: string): Built {
   if (!marker) return r;
-  if (r.state === 'asserted' || r.state === 'invalid' || r.state.startsWith('declared-')) {
+  if (r.state === 'present' || r.state === 'asserted' || r.state === 'invalid' || r.state.startsWith('declared-')) {
     r.messages.push(`${label}: property ${marker.source} declares it ${marker.kind}, but a value is present; the value is used.`);
     r.marker = marker;
     return r;
@@ -79,6 +79,7 @@ export function withMarker(r: Built, marker: Marker | undefined, label: string):
 /** Pick the best of several candidate results (e.g. several hashes or licences). */
 const RANK: Record<FieldState, number> = {
   'asserted': 0,
+  'present': 0,
   'declared-unknown': 1,
   'declared-withheld': 2,
   'declared-not-applicable': 3,

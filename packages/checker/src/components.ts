@@ -384,7 +384,7 @@ function dependency(c: Record<string, unknown>, path: string, graph: Graph): Bui
     return missing(label, `${path}["bom-ref"]`, 'no-bom-ref', `The component has no bom-ref, so it cannot appear in dependencies.`);
   }
   const entry = graph.entries.get(ref);
-  if (entry) {
+  if (entry && !entry.providesOnly) {
     const unknown = (entry.dependsOn ?? []).filter((r) => !graph.refs.has(r));
     if (unknown.length) {
       return invalid(
@@ -407,10 +407,13 @@ function dependency(c: Record<string, unknown>, path: string, graph: Graph): Bui
     ], `dependency of ${by.length} component(s)`);
   }
   const agg = graph.dependencyCompleteness.get(ref);
-  if (agg && agg !== 'complete') {
+  if (agg && (agg === 'unknown' || agg.startsWith('incomplete'))) {
     return result('declared-unknown', `compositions:${agg}`, 'compositions', [
       `${label}: compositions declare the dependencies of "${ref}" as ${agg}; there is no entry for it in dependencies.`,
     ]);
+  }
+  if (entry?.providesOnly) {
+    return missing(label, entry.path, 'provides-only', 'provides identifies an implementation. Its operational dependencies are unstated.');
   }
   return missing(label, 'dependencies', 'not-in-graph', `"${ref}" has no entry in dependencies and no other component depends on it.`);
 }

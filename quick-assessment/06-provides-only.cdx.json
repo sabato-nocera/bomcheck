@@ -1,0 +1,84 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:a5a78c67-7ccf-438e-9df5-665b5208cb08",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-01-01T10:00:00Z",
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "authors": [
+      {
+        "name": "Thermal Systems Lab"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "Lab BOM Writer",
+          "version": "1.0.0"
+        }
+      ]
+    },
+    "component": {
+      "type": "firmware",
+      "bom-ref": "controller",
+      "name": "temperature-controller",
+      "version": "1.0.0",
+      "manufacturer": {
+        "name": "Thermal Systems Lab"
+      },
+      "purl": "pkg:generic/temperature-controller@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1c09ffef6753db32c6df8cea71a89aeda323b255394e3cf45a1e31d12b161ed2"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "sensor",
+      "name": "sensor-reader",
+      "version": "1.0.0",
+      "manufacturer": {
+        "name": "Thermal Systems Lab"
+      },
+      "purl": "pkg:generic/sensor-reader@1.0.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e11564f35410f170781edf916260f215936102cadcb672eb8d7487325a7bd38c"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "controller",
+      "provides": [
+        "sensor"
+      ]
+    }
+  ]
+}

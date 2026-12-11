@@ -1,11 +1,16 @@
+export { assessLinks, type CompanionFile } from './linked.js';
+import { verifySignature } from './signature.js';
+export { parseTrustedAuthor } from './signature.js';
 // bomcheck: checks a CycloneDX 1.7 JSON BOM against its schema and the CISA 2026
 // Minimum Elements data fields. Pure function; runs in browsers and in Node.
-import type { CheckOptions, CheckResult, ComponentResult, Diagnostic, FieldResult } from './types.js';
+import type { CheckOptions, CheckResult, TrustedAuthor, ElementSummary, ComponentResult, Diagnostic, FieldResult } from './types.js';
 import { validateSchema } from './schema.js';
 import { checkDocument } from './document.js';
 import { checkComponent, collectComponents } from './components.js';
-import { buildGraph, collectServiceRefs, reachableFrom } from './graph.js';
-import { buildSummaries } from './scores.js';
+import { buildGraph, reachableFrom } from './graph.js';
+import { FIELD_STATES } from './types.js';
+import { buildSummaries, zeroCounts } from './summaries.js';
+import { indexReferences } from './references.js';
 import { lineIndex } from './lines.js';
 import { asObject, asString, pathToPointer } from './text.js';
 import { REQUIRED_SPEC_VERSION } from './meta.js';
@@ -13,7 +18,7 @@ import { REQUIRED_SPEC_VERSION } from './meta.js';
 export * from './types.js';
 export { diffResults, componentKey } from './diff.js';
 export type { ResultDiff } from './diff.js';
-export { DOCUMENT_ELEMENTS, COMPONENT_ELEMENTS, UNSCORED } from './scores.js';
+export { DOCUMENT_ELEMENTS, COMPONENT_ELEMENTS } from './summaries.js';
 export { DOCUMENT_LABELS, REQUIRED_SPEC_VERSION } from './document.js';
 export { COMPONENT_LABELS, categoryOf } from './components.js';
 export { warmUpSchema } from './schema.js';
@@ -23,6 +28,13 @@ export type { StoredSummary } from './summary.js';
 
 import { BOMCHECK_VERSION, RULES_VERSION } from './meta.js';
 export { BOMCHECK_VERSION, RULES_VERSION };
+
+function countFields(elements: ElementSummary[]) {
+  return elements.reduce((counts, e) => {
+    for (const state of FIELD_STATES) counts[state] += e.states[state];
+    return counts;
+  }, zeroCounts());
+}
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
@@ -53,8 +65,7 @@ function emptyResult(bytes: number, sha256: string | undefined, now: Date, stopp
     elements: [],
     byCategory: {} as CheckResult['byCategory'],
     byType: {},
-    scores: null,
-    compliant: false,
+    assessment: null,
     diagnostics: [],
     compositions: [],
     stats: { components: 0, targetPresent: false, nestedComponents: 0 },
@@ -116,18 +127,16 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
   const schema = validateSchema(obj, options.maxSchemaErrors ?? 500);
   const specVersion = asString(obj.specVersion);
   const raws = collectComponents(obj);
-  const refPaths = new Map<string, string[]>();
-  for (const rc of raws) {
-    const ref = asString(rc.obj['bom-ref']);
-    if (ref) refPaths.set(ref, [...(refPaths.get(ref) ?? []), rc.path]);
-  }
-  collectServiceRefs(obj.services, refPaths);
-  const graph = buildGraph(obj, refPaths);
+  const references = indexReferences(obj);
+  const graph = buildGraph(obj, references.paths, references.endpoints);
   const standardProblems = graph.diagnostics.filter((d) => STANDARD_CODES.has(d.code));
   if (!schema.valid || specVersion !== REQUIRED_SPEC_VERSION || standardProblems.length > 0) {
     const r = emptyResult(bytes, options.sha256, now, 'standard');
     r.input = { bytes, sha256: options.sha256, parsed: true, bomFormat: asString(obj.bomFormat), specVersion };
     r.schema = { valid: schema.valid, errorCount: schema.errorCount, errors: schema.errors, truncated: schema.truncated };
+    if (typeof obj.spdxVersion === 'string') {
+      r.diagnostics.push({ severity: 'info', code: 'outside-format', message: 'SPDX is outside this checker’s CycloneDX 1.7 JSON scope.' });
+    }
     if (specVersion !== REQUIRED_SPEC_VERSION) {
       r.diagnostics.push({
         severity: 'error',
@@ -185,7 +194,7 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
   }
 
   if (!target) {
-    diagnostics.push({ severity: 'warning', code: 'no-target', message: 'metadata.component (the product the BOM describes) is not present.', path: 'metadata.component' });
+    diagnostics.push({ severity: 'error', code: 'no-target', message: 'metadata.component (the product the BOM describes) is not present.', path: 'metadata.component' });
   }
   if (components.length === 0) {
     diagnostics.push({ severity: 'error', code: 'no-components', message: 'The BOM lists no components.', path: 'components' });
@@ -195,9 +204,6 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
   }
 
   const summaries = buildSummaries(doc.fields, components);
-  const allPass = summaries.elements.filter((e) => e.scored).every((e) => e.pass === e.total);
-  const compliant = components.length > 0 && allPass;
-
   const result: CheckResult = {
     tool: { name: 'bomcheck', version: BOMCHECK_VERSION, rules: RULES_VERSION },
     checkedAt: now.toISOString(),
@@ -206,7 +212,16 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
     document: doc.fields,
     components,
     ...summaries,
-    compliant,
+    assessment: {
+      target: target ? { path: target.path, name: target.name, bomRef: target.bomRef } : null,
+      signature: {
+        presence: obj.signature === undefined ? 'absent' : 'present',
+        verification: 'not-performed', attribution: 'not-established',
+        detail: obj.signature === undefined ? 'No embedded SBOM Author Signature.' : 'Present. Verification not performed.',
+      },
+      fields: countFields(summaries.elements),
+      linkedBoms: references.linkedBoms,
+    },
     diagnostics,
     compositions: graph.compositions,
     stats: {
@@ -226,5 +241,25 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
   for (const f of Object.values(doc.fields)) compact(f);
   for (const c of components) for (const f of Object.values(c.fields)) compact(f);
 
+  return result;
+}
+
+// Use the asynchronous entry point for checks on original file text, including
+// signature verification in a browser worker or Node.
+export async function assessBom(text: string, options: CheckOptions = {}, trusted?: TrustedAuthor): Promise<CheckResult> {
+  const result = checkBom(text, options);
+  const assessment = result.assessment;
+  if (!assessment || !result.document || assessment.signature.presence === 'absent') return result;
+  const signature = await verifySignature(text.replace(/^\uFEFF/, ''), trusted);
+  assessment.signature = signature;
+  const field = result.document.sbomAuthorSignature;
+  field.messages = [signature.detail];
+  if (signature.verification === 'failed' || signature.attribution === 'matched-trusted-author') {
+    field.state = signature.verification === 'failed' ? 'invalid' : 'asserted';
+    field.form = signature.verification === 'failed' ? 'jsf-verification-failed' : 'jsf-verified-author';
+    const summaries = buildSummaries(result.document, result.components);
+    Object.assign(result, summaries);
+    assessment.fields = countFields(summaries.elements);
+  }
   return result;
 }

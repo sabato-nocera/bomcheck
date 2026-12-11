@@ -1,0 +1,9 @@
+{
+  "author": "Thermal Systems Lab",
+  "publicKey": {
+    "kty": "EC",
+    "x": "OED7AFNhy8x6K9MsVdj7HaI13NzW0p5SQpeoj4qQc8o",
+    "y": "BUmILcSwKHCRBmj0JTeTVnWt_IisyBhH4ThEefC8BIE",
+    "crv": "P-256"
+  }
+}
