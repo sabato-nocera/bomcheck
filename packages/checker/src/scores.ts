@@ -72,7 +72,8 @@ export function buildSummaries(
   const share = (num: number, den: number) => (den === 0 ? 0 : num / den);
   const compliance = scored.reduce((acc, e) => acc + share(e.pass, e.total), 0) / scored.length;
   const completeness = scored.reduce((acc, e) => acc + share(e.asserted, e.total), 0) / scored.length;
-  const round = (x: number) => Math.round(x * 1000) / 10;
+  // Rounded down to one decimal, so a score shows 100 only when nothing is missing.
+  const round = (x: number) => Math.floor(x * 1000 + 1e-9) / 10;
 
   return { elements, byCategory, byType, scores: { compliance: round(compliance), completeness: round(completeness) } };
 }

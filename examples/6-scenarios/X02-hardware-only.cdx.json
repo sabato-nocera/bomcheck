@@ -1,0 +1,160 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "cdxgen",
+          "version": "12.1.0"
+        }
+      ]
+    },
+    "authors": [
+      {
+        "name": "Team Thermo",
+        "email": "team.thermo@studenti.unisa.it"
+      }
+    ],
+    "component": {
+      "type": "device",
+      "bom-ref": "thermostat",
+      "name": "Smart Thermostat",
+      "version": "1.0.0",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:part-number",
+          "value": "ST-2026-01"
+        },
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: assembled device, no single executable artifact"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "device",
+      "bom-ref": "mcu",
+      "name": "ESP32-S3",
+      "version": "v0.2",
+      "manufacturer": {
+        "name": "Espressif Systems"
+      },
+      "cpe": "cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*",
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: hardware part"
+        }
+      ]
+    },
+    {
+      "type": "device",
+      "bom-ref": "bme280",
+      "name": "BME280",
+      "version": "1.0",
+      "manufacturer": {
+        "name": "Bosch Sensortec"
+      },
+      "cpe": "cpe:2.3:h:bosch:bme280:1.0:*:*:*:*:*:*:*",
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: hardware part"
+        }
+      ]
+    },
+    {
+      "type": "device",
+      "bom-ref": "pcb",
+      "name": "thermostat-pcb",
+      "version": "rev A",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:part-number",
+          "value": "PCB-ST-01-A"
+        },
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: hardware part"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "thermostat",
+      "dependsOn": [
+        "pcb"
+      ]
+    },
+    {
+      "ref": "pcb",
+      "dependsOn": [
+        "mcu",
+        "bme280"
+      ]
+    },
+    {
+      "ref": "mcu",
+      "dependsOn": []
+    },
+    {
+      "ref": "bme280",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "complete",
+      "assemblies": [
+        "thermostat"
+      ]
+    }
+  ]
+}

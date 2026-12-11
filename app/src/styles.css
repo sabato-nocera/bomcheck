@@ -120,3 +120,6 @@ tr.clickable:hover { background: var(--surface-2); }
 /* Shaded tables: a 2px surface gap between cells instead of rules. */
 table.heat { border-collapse: separate; border-spacing: 2px; }
 table.heat td, table.heat th { border-bottom: none; }
+ol.stages { list-style: none; padding: 0; margin: 0.8rem 0 0; display: grid; gap: 0.35rem; }
+ol.stages > li { display: block; }
+ol.stages ul { margin: 0.2rem 0 0 2.2rem; }

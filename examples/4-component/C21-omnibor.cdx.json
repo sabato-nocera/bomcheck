@@ -1,0 +1,275 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "cdxgen",
+          "version": "12.1.0"
+        }
+      ]
+    },
+    "authors": [
+      {
+        "name": "Team Thermo",
+        "email": "team.thermo@studenti.unisa.it"
+      }
+    ],
+    "component": {
+      "type": "device",
+      "bom-ref": "thermostat",
+      "name": "Smart Thermostat",
+      "version": "1.0.0",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:part-number",
+          "value": "ST-2026-01"
+        },
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: assembled device, no single executable artifact"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "firmware",
+      "bom-ref": "fw",
+      "name": "thermostat-firmware",
+      "version": "1.0.0",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "purl": "pkg:generic/thermostat-firmware@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ac27c37487d59e98ee1fa6e6b15ee3d9b859613770ab6c299912fb4cd4dd019"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "operating-system",
+      "bom-ref": "freertos",
+      "name": "FreeRTOS-Kernel",
+      "version": "11.1.0",
+      "manufacturer": {
+        "name": "Amazon Web Services"
+      },
+      "purl": "pkg:github/freertos/freertos-kernel@11.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d7d33bb3e3be1aeb981c60afe5bd99d02e69c364e670576c70aba7615e0f3171"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mbedtls",
+      "name": "mbedtls",
+      "version": "3.6.2",
+      "manufacturer": {
+        "name": "Trusted Firmware"
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "61f2e49ece58cd4a483c92cc8b8f62947c4ce20ce228255a5c60bb62a8adbac8"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0 OR GPL-2.0-or-later"
+        }
+      ],
+      "omniborId": [
+        "gitoid:blob:sha256:ba9ae7ace12356c7a1b2fe9e24134cf9b296891d29b9106740d8e3dd9d85a962"
+      ]
+    },
+    {
+      "type": "device-driver",
+      "bom-ref": "bme280-drv",
+      "name": "BME280_SensorAPI",
+      "version": "3.5.1",
+      "manufacturer": {
+        "name": "Bosch Sensortec"
+      },
+      "purl": "pkg:github/boschsensortec/bme280_sensorapi@3.5.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2e93d5988ead4ef8f2659b68bead75f1bc9c83540b07f1fd1b6e119e00bea8f8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "device",
+      "bom-ref": "mcu",
+      "name": "ESP32-S3",
+      "version": "v0.2",
+      "manufacturer": {
+        "name": "Espressif Systems"
+      },
+      "cpe": "cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*",
+      "licenses": [
+        {
+          "license": {
+            "name": "NOASSERTION"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:unknown",
+          "value": "hashes: hardware part"
+        }
+      ]
+    },
+    {
+      "type": "machine-learning-model",
+      "bom-ref": "model",
+      "name": "setpoint-predictor",
+      "version": "0.3",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "purl": "pkg:generic/setpoint-predictor@0.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "dataset",
+      "name": "home-temperature-2025",
+      "version": "2025-12",
+      "manufacturer": {
+        "name": "Team Thermo"
+      },
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b277fd623676a525c29b9eb155afc8c9010681814ceafb2d7627f47b9a232576"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-4.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "bomcheck:withheld",
+          "value": "identifiers: internal dataset id"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "thermostat",
+      "dependsOn": [
+        "fw",
+        "mcu"
+      ]
+    },
+    {
+      "ref": "fw",
+      "dependsOn": [
+        "freertos",
+        "mbedtls",
+        "bme280-drv",
+        "model"
+      ]
+    },
+    {
+      "ref": "freertos",
+      "dependsOn": []
+    },
+    {
+      "ref": "mbedtls",
+      "dependsOn": []
+    },
+    {
+      "ref": "bme280-drv",
+      "dependsOn": []
+    },
+    {
+      "ref": "mcu",
+      "dependsOn": []
+    },
+    {
+      "ref": "model",
+      "dependsOn": [
+        "dataset"
+      ]
+    },
+    {
+      "ref": "dataset",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "complete",
+      "assemblies": [
+        "thermostat"
+      ]
+    }
+  ]
+}

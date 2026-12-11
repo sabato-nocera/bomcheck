@@ -271,7 +271,8 @@ function hashes(c: Record<string, unknown>, path: string): [Built, Built] {
   let valueResult: Built;
   if (plausible.length) {
     const forms = [...new Set(plausible.map((x) => x.alg))];
-    valueResult = result('asserted', `digest:${forms.join('+')}`, plausible[0]!.path + '.content', [], values.find((x) => x.state === 'asserted')?.value);
+    const shown = plausible.find((x) => NIST_APPROVED.has(x.alg)) ?? plausible[0]!;
+    valueResult = result('asserted', `digest:${forms.join('+')}`, shown.path + '.content', [], asObject(asArray(c.hashes)![Number(/\[(\d+)\]$/.exec(shown.path)![1])])?.content);
     for (const x of values) if (x.state !== 'asserted') valueResult.messages.push(...x.messages);
   } else {
     valueResult = best(values)!;
@@ -397,19 +398,21 @@ function dependency(c: Record<string, unknown>, path: string, graph: Graph): Bui
     const n = entry.dependsOn?.length ?? 0;
     return result('asserted', n ? 'dependsOn' : 'no-dependencies', entry.path, [], n ? `${n} dependenc${n === 1 ? 'y' : 'ies'}` : 'none');
   }
+  // CISA 2026 defines the element as the relationship between two components: being listed in
+  // another component's dependsOn documents it, even without an entry of its own.
+  const by = graph.dependedBy.get(ref);
+  if (by?.length) {
+    return result('asserted', 'depended-on', `dependencies`, [
+      `${label}: no entry of its own in dependencies; listed in dependsOn of ${by.length} other component(s), so its own dependencies are not stated.`,
+    ], `dependency of ${by.length} component(s)`);
+  }
   const agg = graph.dependencyCompleteness.get(ref);
   if (agg && agg !== 'complete') {
     return result('declared-unknown', `compositions:${agg}`, 'compositions', [
       `${label}: compositions declare the dependencies of "${ref}" as ${agg}; there is no entry for it in dependencies.`,
     ]);
   }
-  const by = graph.dependedBy.get(ref);
-  return missing(
-    label,
-    'dependencies',
-    'not-in-graph',
-    `No entry with ref "${ref}" in dependencies.${by?.length ? ` It is listed in dependsOn of ${by.length} other component(s).` : ''}`,
-  );
+  return missing(label, 'dependencies', 'not-in-graph', `"${ref}" has no entry in dependencies and no other component depends on it.`);
 }
 
 // ---------------------------------------------------------------- one component

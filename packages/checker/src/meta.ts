@@ -9,7 +9,7 @@ export type { ResultDiff, FieldChange } from './diff.js';
 
 export const BOMCHECK_VERSION = '0.1.0';
 /** Bump when a rule changes, so stored results can be told apart. */
-export const RULES_VERSION = 'cisa2026-cdx1.7-r1';
+export const RULES_VERSION = 'cisa2026-cdx1.7-r3';
 export const REQUIRED_SPEC_VERSION = '1.7';
 
 export const DOCUMENT_LABELS: Record<DocumentElementId, string> = {

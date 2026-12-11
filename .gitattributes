@@ -1,0 +1,2 @@
+# The example BOMs are test data: keep their bytes exactly as generated (no line-ending changes).
+examples/** -text

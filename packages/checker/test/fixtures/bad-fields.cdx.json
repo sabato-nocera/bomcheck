@@ -1,0 +1,33 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2030-12-01T10:00:00Z",
+    "tools": { "components": [{ "type": "application", "name": "TBD" }] },
+    "supplier": { "name": "Some Distributor" }
+  },
+  "components": [
+    {
+      "type": "library", "bom-ref": "a", "name": "requests", "version": "latest",
+      "supplier": { "name": "PyPI" },
+      "purl": "requests==2.31",
+      "hashes": [{ "alg": "MD5", "content": "00000000000000000000000000000000" }],
+      "licenses": [{ "license": { "name": "MIT License" } }]
+    },
+    {
+      "type": "device", "bom-ref": "b", "name": "DHT22", "version": "",
+      "manufacturer": { "url": ["https://example.com"] },
+      "cpe": "cpe:2.3:a:aosong:dht22:*:*:*:*:*:*:*:*",
+      "licenses": [],
+      "properties": [{ "name": "bomcheck:unknwon", "value": "hashes" }, { "name": "bomcheck:unknown", "value": "hash value" }]
+    },
+    {
+      "type": "library", "name": "flask", "isExternal": true, "versionRange": ">=2.0",
+      "authors": [{ "name": "N/A" }],
+      "hashes": [{ "alg": "SHA-1", "content": "da39a3ee5e6b4b0d3255bfef95601890afd80709" }],
+      "licenses": [{ "expression": "BSD-3-Clause OR NOASSERTION-ish" }]
+    }
+  ],
+  "dependencies": [{ "ref": "a", "dependsOn": [] }]
+}

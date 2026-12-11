@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checkBom, diffResults, type CheckResult } from '../src/index.js';
 import { lineIndex } from '../src/lines.js';
+import { isDateTime, isIdnEmail, isIriReference, isUri } from '../src/schema.js';
 
 const NOW = new Date('2026-12-11T10:00:00Z');
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -30,8 +31,8 @@ describe('fixtures', () => {
   it('scores the good sample and explains why it is not fully compliant', () => {
     const r = checkBom(fixture('good.cdx.json'), { now: NOW });
     expect(r.schema.valid).toBe(true);
-    expect(r.document.dataFormatVersion.state).toBe('asserted');
-    expect(r.document.toolVersion.state).toBe('declared-unknown');
+    expect(r.document!.dataFormatVersion.state).toBe('asserted');
+    expect(r.document!.toolVersion.state).toBe('declared-unknown');
     // Hardware licences declared not applicable: not a CISA option, so not compliant.
     expect(r.compliant).toBe(false);
     const sensor = r.components.find((c) => c.name === 'BME280')!;
@@ -40,16 +41,32 @@ describe('fixtures', () => {
     expect(sensor.fields.hashValue.state).toBe('declared-unknown');
     expect(sensor.fields.identifiers.form).toBe('cpe+cdx:device:sku');
     expect(r.components.find((c) => c.type === 'data')!.fields.identifiers.state).toBe('declared-withheld');
-    expect(r.scores.compliance).toBeGreaterThan(r.scores.completeness);
+    expect(r.scores!.compliance).toBeGreaterThan(r.scores!.completeness);
   });
 
-  it('reports every problem in the bad sample', () => {
+  it('stops at the standard stage when the file does not conform to CycloneDX 1.7', () => {
     const r = checkBom(fixture('bad.cdx.json'), { now: NOW });
+    expect(r.stoppedAt).toBe('standard');
     expect(r.schema.valid).toBe(false);
-    expect(r.document.dataFormatVersion.state).toBe('invalid');
-    expect(r.document.sbomAuthor.form).toBe('tools-only');
-    expect(r.document.toolName.state).toBe('placeholder');
-    expect(r.document.timestamp.state).toBe('invalid');
+    expect(r.schema.errorCount).toBe(3);
+    expect(r.document).toBeNull();
+    expect(r.scores).toBeNull();
+    expect(r.components).toEqual([]);
+    expect(r.compliant).toBe(false);
+    const codes = r.diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['spec-version', 'duplicate-bom-ref', 'dependency-unknown-ref']));
+    expect(r.diagnostics.find((d) => d.code === 'duplicate-bom-ref')!.line).toBe(11);
+  });
+
+  it('reports every data-field problem of a file that conforms to the standard', () => {
+    const r = checkBom(fixture('bad-fields.cdx.json'), { now: NOW });
+    expect(r.stoppedAt).toBeUndefined();
+    expect(r.schema.valid).toBe(true);
+    const d = r.document!;
+    expect(d.dataFormatVersion.state).toBe('asserted');
+    expect(d.sbomAuthor.form).toBe('tools-only');
+    expect(d.toolName.state).toBe('placeholder');
+    expect(d.timestamp.form).toBe('future');
     const [requests, dht, flask] = r.components;
     expect(requests!.fields.producer.form).toBe('supplier-only');
     expect(requests!.fields.version.state).toBe('placeholder');
@@ -59,13 +76,39 @@ describe('fixtures', () => {
     expect(dht!.fields.producer.state).toBe('invalid');
     expect(dht!.fields.version.state).toBe('empty');
     expect(dht!.fields.license.state).toBe('empty');
+    expect(dht!.fields.dependencies.state).toBe('missing');
     expect(dht!.notes.map((n) => n.code)).toContain('cpe-part-mismatch');
     expect(flask!.fields.version.form).toBe('versionRange');
     expect(flask!.fields.hashAlgorithm.form).toBe('not-approved');
     expect(flask!.fields.dependencies.form).toBe('no-bom-ref');
-    const codes = r.diagnostics.map((d) => d.code);
-    expect(codes).toEqual(expect.arrayContaining(['duplicate-bom-ref', 'dependency-unknown-ref', 'marker-unrecognised', 'no-target']));
-    expect(r.diagnostics.find((d) => d.code === 'duplicate-bom-ref')!.line).toBe(11);
+    expect(r.diagnostics.map((x) => x.code)).toEqual(expect.arrayContaining(['marker-unrecognised', 'no-target']));
+    expect(r.compliant).toBe(false);
+  });
+});
+
+describe('stages', () => {
+  it('stops at the JSON stage for malformed files', () => {
+    const r = checkBom('{"bomFormat": "CycloneDX",', { now: NOW });
+    expect(r.stoppedAt).toBe('json');
+    expect(r.diagnostics[0]!.code).toBe('json-parse');
+    expect(r.document).toBeNull();
+  });
+
+  it('stops at the JSON stage when the top level is not an object', () => {
+    expect(checkBom('[1, 2]', { now: NOW }).stoppedAt).toBe('json');
+  });
+
+  it('stops at the standard stage for another CycloneDX version, even if schema-valid', () => {
+    const doc = JSON.parse(bom({}));
+    doc.specVersion = '1.6';
+    const r = checkBom(JSON.stringify(doc), { now: NOW });
+    expect(r.schema.valid).toBe(true);
+    expect(r.stoppedAt).toBe('standard');
+    expect(r.diagnostics.map((d) => d.code)).toContain('spec-version');
+  });
+
+  it('ignores a UTF-8 byte order mark', () => {
+    expect(checkBom('\uFEFF' + bom({}), { now: NOW }).stoppedAt).toBeUndefined();
   });
 });
 
@@ -126,21 +169,30 @@ describe('field states', () => {
     delete doc.version;
     doc.serialNumber = 'urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79';
     const r = checkBom(JSON.stringify(doc), { now: NOW });
-    expect(r.document.sbomVersion.form).toBe('serialNumber');
+    expect(r.document!.sbomVersion.form).toBe('serialNumber');
   });
 
   it('declares dependencies unknown through compositions', () => {
     const doc = JSON.parse(bom({}));
-    doc.dependencies = [{ ref: 'app', dependsOn: ['c1'] }];
+    doc.dependencies = [{ ref: 'app', dependsOn: [] }];
     doc.compositions = [{ aggregate: 'unknown', dependencies: ['c1'] }];
     const r = checkBom(JSON.stringify(doc), { now: NOW });
     expect(comp(r).fields.dependencies.state).toBe('declared-unknown');
   });
 
+  it('counts a component listed in another component\'s dependsOn as related', () => {
+    const doc = JSON.parse(bom({}));
+    doc.dependencies = [{ ref: 'app', dependsOn: ['c1'] }];
+    const r = checkBom(JSON.stringify(doc), { now: NOW });
+    expect(comp(r).fields.dependencies.form).toBe('depended-on');
+    doc.dependencies = [{ ref: 'app', dependsOn: [] }];
+    expect(comp(checkBom(JSON.stringify(doc), { now: NOW })).fields.dependencies.form).toBe('not-in-graph');
+  });
+
   it('flags timestamps in the future', () => {
     const doc = JSON.parse(bom({}));
     doc.metadata.timestamp = '2030-01-01T00:00:00Z';
-    expect(checkBom(JSON.stringify(doc), { now: NOW }).document.timestamp.form).toBe('future');
+    expect(checkBom(JSON.stringify(doc), { now: NOW }).document!.timestamp.form).toBe('future');
   });
 });
 
@@ -164,7 +216,9 @@ describe('scores and badge', () => {
 describe('diff', () => {
   it('reports state changes between uploads', () => {
     const a = checkBom(bom({}), { now: NOW });
-    const b = checkBom(bom({ licenses: [{ license: { id: 'MIT' } }], 'bom-ref': 'regenerated-ref' }), { now: NOW });
+    const regenerated = JSON.parse(bom({ licenses: [{ license: { id: 'MIT' } }], 'bom-ref': 'regenerated-ref' }));
+    regenerated.dependencies = [{ ref: 'app', dependsOn: ['regenerated-ref'] }, { ref: 'regenerated-ref', dependsOn: [] }];
+    const b = checkBom(JSON.stringify(regenerated), { now: NOW });
     const d = diffResults(a, b);
     expect(d.changes.find((c) => c.element === 'license')).toMatchObject({ from: 'missing', to: 'asserted' });
     expect(d.improved).toBeGreaterThan(0);
@@ -179,5 +233,28 @@ describe('line index', () => {
     expect(m.get('/a/0/b')).toBe(3);
     expect(m.get('/a/1')).toBe(4);
     expect(m.get('/a/1/c')).toBe(5);
+  });
+});
+
+describe('string formats of the CycloneDX schema', () => {
+  it('follows RFC 3339 for date-time', () => {
+    for (const ok of ['2026-12-01T10:00:00Z', '2026-12-01t10:00:00z', '2026-12-01T11:00:00+01:00', '2026-12-31T23:59:60Z', '1985-04-12T00:59:59.999999999999999Z'])
+      expect(isDateTime(ok), ok).toBe(true);
+    for (const bad of ['2026-12-01T10:00:00+0100', '2026-12-01 10:00:00Z', '2026-12-01T10:00:00', '2026-02-30T10:00:00Z', '2026-12-31T23:58:60Z', '2016-12-31T24:59:60+01:00', '2022-07-08T00:14:07Z[Europe/London]'])
+      expect(isDateTime(bad), bad).toBe(false);
+  });
+
+  it('follows RFC 3987 for iri-reference', () => {
+    for (const ok of ['https://exämple.com/ü?q=1#f', '../relative', 'urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ref', 'http://[::1]:8080/', 'git+https://github.com/x/y.git'])
+      expect(isIriReference(ok), ok).toBe(true);
+    for (const bad of ['https://ex.com/${x}', 'https://ex.com/a b', 'https://x.y/%zz', '2026-12-01T10:00:00Z', 'https://a.b/c#d#e', '//â@b@host/', 'http://host:abc/'])
+      expect(isIriReference(bad), bad).toBe(false);
+  });
+
+  it('follows RFC 6531 for idn-email and RFC 3986 for uri', () => {
+    for (const ok of ['team@unisa.it', 'δοκιμή@παράδειγμα.δοκιμή', '"a b"@example.com']) expect(isIdnEmail(ok), ok).toBe(true);
+    for (const bad of ['a b@c.d', 'a..b@c.d', '.a@c.d', 'a@-c.d', 'pkg:npm/x@1', 'user@', '@host']) expect(isIdnEmail(bad), bad).toBe(false);
+    expect(isUri('https://example.com/path')).toBe(true);
+    expect(isUri('http://example.com:abc/path')).toBe(false);
   });
 });

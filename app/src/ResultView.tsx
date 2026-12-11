@@ -29,12 +29,91 @@ const SHORT: Record<ComponentElementId, string> = {
 
 function reasons(r: CheckResult): string[] {
   const out: string[] = [];
-  if (!r.input.parsed) out.push('the file is not valid JSON');
-  if (r.input.parsed && !r.schema.valid) out.push(`${r.schema.errorCount} schema error(s)`);
-  if (r.input.specVersion !== '1.7') out.push(`specVersion is ${r.input.specVersion ? `"${r.input.specVersion}"` : 'missing'}`);
-  if (r.stats.components === 0 && r.input.parsed) out.push('no components');
+  if (r.stats.components === 0) out.push('no components');
   for (const e of r.elements) if (e.scored && e.pass < e.total) out.push(`${e.label}: ${e.total - e.pass} of ${e.total} not satisfied`);
   return out;
+}
+
+function Mark({ ok }: { ok: boolean | null }) {
+  const [cls, sym, label] = ok === null ? ['tone-neutral', '–', 'not checked'] : ok ? ['tone-good', '✓', 'passed'] : ['tone-critical', '✗', 'failed'];
+  return (
+    <span className={`pill ${cls}`} title={label} aria-label={label}>
+      {sym}
+    </span>
+  );
+}
+
+/** The three stages: JSON, CycloneDX 1.7, CISA 2026 data fields. */
+function Stages({ result }: { result: CheckResult }) {
+  const json = result.stoppedAt !== 'json';
+  const standard = json ? !result.stoppedAt : null;
+  const line = (d: { line?: number; message: string }) => (d.line ? `line ${d.line}: ${d.message}` : d.message);
+  const jsonProblems = result.stoppedAt === 'json' ? result.diagnostics.map(line) : [];
+  const problems: string[] = [];
+  if (result.stoppedAt === 'standard') {
+    if (!result.schema.valid) problems.push(`${result.schema.errorCount} schema error(s), listed below`);
+    for (const d of result.diagnostics) problems.push(line(d));
+  }
+  return (
+    <ol className="stages">
+      <li>
+        <Mark ok={json} /> <strong>1. JSON</strong>: {json ? 'valid JSON object' : 'not a valid JSON object'}
+        {jsonProblems.length > 0 && (
+          <ul className="small">
+            {jsonProblems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        )}
+      </li>
+      <li>
+        <Mark ok={standard} /> <strong>2. CycloneDX 1.7</strong>: {standard === null ? 'not checked' : standard ? 'conforms to the schema and the standard' : 'does not conform'}
+        {problems.length > 0 && (
+          <ul className="small">
+            {problems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        )}
+      </li>
+      <li>
+        <Mark ok={standard ? true : null} /> <strong>3. CISA 2026 data fields</strong>:{' '}
+        {standard ? 'checked' : json ? 'not checked, because the file does not conform to CycloneDX 1.7' : 'not checked'}
+      </li>
+    </ol>
+  );
+}
+
+function SchemaErrors({ result }: { result: CheckResult }) {
+  if (result.schema.errorCount === 0) return null;
+  return (
+    <div className="card">
+      <h3>Schema errors (CycloneDX 1.7)</h3>
+      <p className="small muted">
+        {result.schema.errorCount} error(s){result.schema.truncated ? `, first ${result.schema.errors.length} shown` : ''}.
+      </p>
+      <div className="table-wrap" style={{ maxHeight: '24rem' }}>
+        <table>
+          <thead>
+            <tr>
+              <th className="num">Line</th>
+              <th>Location</th>
+              <th>Problem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.schema.errors.map((e, i) => (
+              <tr key={i}>
+                <td className="num">{e.line ?? ''}</td>
+                <td className="mono">{e.path}</td>
+                <td>{e.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 }
 
 export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
@@ -67,20 +146,29 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
     track('filter_changed', { check: checkSeq, filter: name, value });
   };
 
-  if (!result.input.parsed) {
+  if (result.stoppedAt || !result.document || !result.scores) {
     return (
-      <div className="card">
-        <h2>Result</h2>
-        <p className="badge no">Not compliant</p>
-        {result.diagnostics.map((d, i) => (
-          <p key={i} className={`diag-${d.severity}`}>
-            {d.line ? `Line ${d.line}: ` : ''}
-            {d.message}
-          </p>
-        ))}
+      <div>
+        <div className="card">
+          <div className="row">
+            <div className="grow">
+              <h2>Result</h2>
+              <p className="muted small">
+                {formatBytes(result.input.bytes)}, rules {result.tool.rules}.
+              </p>
+            </div>
+            <div>
+              <span className="badge no">✗ Not compliant</span>
+            </div>
+          </div>
+          <Stages result={result} />
+        </div>
+        <SchemaErrors result={result} />
       </div>
     );
   }
+  const document = result.document;
+  const scores = result.scores;
 
   const why = reasons(result);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
@@ -102,8 +190,8 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
           </div>
         </div>
         <div className="scores">
-          <Score label="CISA compliance" value={result.scores.compliance} sub="asserted, declared unknown and withheld count" />
-          <Score label="Information completeness" value={result.scores.completeness} sub="only asserted values count" />
+          <Score label="CISA compliance" value={scores.compliance} sub="asserted, declared unknown and withheld count" />
+          <Score label="Information completeness" value={scores.completeness} sub="only asserted values count" />
         </div>
         {why.length > 0 && (
           <details className="small" style={{ marginTop: '0.6rem' }}>
@@ -115,41 +203,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
             </ul>
           </details>
         )}
-      </div>
-
-      <div className="card">
-        <h3>JSON schema (CycloneDX 1.7)</h3>
-        {result.schema.valid ? (
-          <p>
-            <StatePill state="asserted" long /> valid
-          </p>
-        ) : (
-          <>
-            <p>
-              <StatePill state="invalid" long /> {result.schema.errorCount} error(s){result.schema.truncated ? ` (first ${result.schema.errors.length} shown)` : ''}
-            </p>
-            <div className="table-wrap" style={{ maxHeight: '18rem' }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th className="num">Line</th>
-                    <th>Location</th>
-                    <th>Problem</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.schema.errors.map((e, i) => (
-                    <tr key={i}>
-                      <td className="num">{e.line ?? ''}</td>
-                      <td className="mono">{e.path}</td>
-                      <td>{e.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+        <Stages result={result} />
       </div>
 
       <div className="card">
@@ -167,7 +221,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
           </thead>
           <tbody>
             {DOCUMENT_ELEMENTS.map((id) => {
-              const f = result.document[id];
+              const f = document[id];
               return (
                 <tr key={id}>
                   <td>

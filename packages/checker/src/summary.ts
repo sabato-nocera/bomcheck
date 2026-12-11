@@ -8,9 +8,12 @@ export interface StoredSummary {
   specVersion?: string;
   schemaValid: boolean;
   schemaErrors: number;
+  /** Where checking stopped ('json' or 'standard'); absent when the data fields were checked. */
+  stoppedAt?: 'json' | 'standard';
   compliant: boolean;
-  compliance: number;
-  completeness: number;
+  /** Null when checking stopped before the data fields. */
+  compliance: number | null;
+  completeness: number | null;
   components: number;
   targetPresent: boolean;
   elements: Pick<ElementSummary, 'id' | 'total' | 'pass' | 'asserted' | 'states'>[];
@@ -35,8 +38,9 @@ export function summarizeForStorage(r: CheckResult): StoredSummary {
     schemaValid: r.schema.valid,
     schemaErrors: r.schema.errorCount,
     compliant: r.compliant,
-    compliance: r.scores.compliance,
-    completeness: r.scores.completeness,
+    stoppedAt: r.stoppedAt,
+    compliance: r.scores?.compliance ?? null,
+    completeness: r.scores?.completeness ?? null,
     components: r.stats.components,
     targetPresent: r.stats.targetPresent,
     elements: r.elements.map(({ id, total, pass, asserted, states }) => ({ id, total, pass, asserted, states })),

@@ -7,7 +7,8 @@
   "types": "src/index.ts",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "examples": "tsx scripts/write-examples.ts"
   },
   "license": "Apache-2.0",
   "dependencies": {

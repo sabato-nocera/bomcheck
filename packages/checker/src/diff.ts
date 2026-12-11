@@ -12,7 +12,8 @@ export interface FieldChange {
 }
 
 export interface ResultDiff {
-  scores: { compliance: [number, number]; completeness: [number, number] };
+  /** Null where that check stopped before the data fields. */
+  scores: { compliance: [number | null, number | null]; completeness: [number | null, number | null] };
   compliant: [boolean, boolean];
   schemaErrors: [number, number];
   componentsAdded: string[];
@@ -64,7 +65,7 @@ export function diffResults(prev: CheckResult, curr: CheckResult): ResultDiff {
     else if (ORDER[ch.to] < ORDER[ch.from]) worsened++;
   };
 
-  if (prev.input.parsed && curr.input.parsed) {
+  if (prev.document && curr.document) {
     for (const id of DOCUMENT_ELEMENTS) {
       const a = prev.document[id];
       const b = curr.document[id];
@@ -92,8 +93,8 @@ export function diffResults(prev: CheckResult, curr: CheckResult): ResultDiff {
 
   return {
     scores: {
-      compliance: [prev.scores.compliance, curr.scores.compliance],
-      completeness: [prev.scores.completeness, curr.scores.completeness],
+      compliance: [prev.scores?.compliance ?? null, curr.scores?.compliance ?? null],
+      completeness: [prev.scores?.completeness ?? null, curr.scores?.completeness ?? null],
     },
     compliant: [prev.compliant, curr.compliant],
     schemaErrors: [prev.schema.errorCount, curr.schema.errorCount],

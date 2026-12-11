@@ -198,6 +198,10 @@ function Comparison({ previous, now }: { previous: LogEntry; now: LogEntry }) {
   if (!a || !b) return null;
   const before = new Map(a.elements.map((e) => [e.id, e]));
   const fmt = (e?: { pass: number; total: number }) => (e ? `${e.pass}/${e.total}` : '–');
+  const score = (v: number | null | undefined) => (typeof v === 'number' ? v.toFixed(1) : 'not checked');
+  const stage = (x: StoredSummary) => (x.stoppedAt === 'json' ? '1 (JSON)' : x.stoppedAt === 'standard' ? '2 (CycloneDX 1.7)' : '3 (data fields)');
+  const ids = b.elements.length ? b.elements.map((e) => e.id) : a.elements.map((e) => e.id);
+  const after = new Map(b.elements.map((e) => [e.id, e]));
   return (
     <div className="card">
       <h3>Compared with your previous check</h3>
@@ -205,10 +209,11 @@ function Comparison({ previous, now }: { previous: LogEntry; now: LogEntry }) {
         {(previous.detail as CheckDetail).file} · {formatTime(previous.at)}
       </p>
       <p>
-        CISA compliance {a.compliance.toFixed(1)} → {b.compliance.toFixed(1)} · information completeness {a.completeness.toFixed(1)} → {b.completeness.toFixed(1)} ·{' '}
-        {a.compliant ? 'compliant' : 'not compliant'} → {b.compliant ? 'compliant' : 'not compliant'} · schema errors {a.schemaErrors} → {b.schemaErrors} · components{' '}
-        {a.components} → {b.components}
+        stage reached {stage(a)} → {stage(b)} · CISA compliance {score(a.compliance)} → {score(b.compliance)} · information completeness {score(a.completeness)} →{' '}
+        {score(b.completeness)} · {a.compliant ? 'compliant' : 'not compliant'} → {b.compliant ? 'compliant' : 'not compliant'} · schema errors {a.schemaErrors} →{' '}
+        {b.schemaErrors}
       </p>
+      {ids.length > 0 && (
       <div className="table-wrap" style={{ maxHeight: 'none' }}>
         <table>
           <thead>
@@ -219,12 +224,13 @@ function Comparison({ previous, now }: { previous: LogEntry; now: LogEntry }) {
             </tr>
           </thead>
           <tbody>
-            {b.elements.map((e) => {
-              const p = before.get(e.id);
-              const changed = !p || p.pass !== e.pass || p.total !== e.total;
+            {ids.map((id) => {
+              const p = before.get(id);
+              const e = after.get(id);
+              const changed = !p || !e || p.pass !== e.pass || p.total !== e.total;
               return (
-                <tr key={e.id} style={changed ? { fontWeight: 600 } : undefined}>
-                  <td>{LABEL[e.id] ?? e.id}</td>
+                <tr key={id} style={changed ? { fontWeight: 600 } : undefined}>
+                  <td>{LABEL[id] ?? id}</td>
                   <td className="num">{fmt(p)}</td>
                   <td className="num">{fmt(e)}</td>
                 </tr>
@@ -233,6 +239,7 @@ function Comparison({ previous, now }: { previous: LogEntry; now: LogEntry }) {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }

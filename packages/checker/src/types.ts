@@ -144,20 +144,28 @@ export interface CheckResult {
     specVersion?: string;
   };
   schema: { valid: boolean; errorCount: number; errors: SchemaError[]; truncated: boolean };
-  document: Record<DocumentElementId, FieldResult>;
+  /**
+   * Where checking stopped: 'json' when the file is not a JSON object, 'standard' when it does
+   * not conform to CycloneDX 1.7 (schema, specVersion, bom-ref rules). Absent when the CISA data
+   * fields were checked. The data fields are checked only for files that pass both stages.
+   */
+  stoppedAt?: 'json' | 'standard';
+  /** Null when checking stopped before the data fields. */
+  document: Record<DocumentElementId, FieldResult> | null;
   components: ComponentResult[];
   elements: ElementSummary[];
   /** Field states per category and component-level element. */
   byCategory: Record<Category, { components: number; elements: Record<ComponentElementId, StateCounts> }>;
   /** Field states per CycloneDX component type and component-level element. */
   byType: Record<string, { components: number; elements: Record<ComponentElementId, StateCounts> }>;
+  /** Null when checking stopped before the data fields. */
   scores: {
     /** 0–100: share of required CISA elements satisfied (asserted, declared unknown or withheld count). */
     compliance: number;
     /** 0–100: same, but only asserted values count. */
     completeness: number;
-  };
-  /** Schema-valid, CycloneDX 1.7, and every scored element satisfied for every component. */
+  } | null;
+  /** Conforms to CycloneDX 1.7, lists components, and every scored element is satisfied for every item. */
   compliant: boolean;
   /** Document-level diagnostics (duplicates, graph problems, completeness declarations, markers). */
   diagnostics: Diagnostic[];

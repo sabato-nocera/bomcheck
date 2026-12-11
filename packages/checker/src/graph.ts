@@ -65,6 +65,16 @@ export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, s
         path: `${path}.ref`,
       });
     }
+    asArray(o?.dependsOn)?.forEach((target, j) => {
+      if (typeof target === 'string' && !refs.has(target)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'dependency-unknown-ref',
+          message: `${path}.dependsOn[${j}] "${target}" does not match the bom-ref of any component or service.`,
+          path: `${path}.dependsOn[${j}]`,
+        });
+      }
+    });
     if (entries.has(ref)) {
       diagnostics.push({
         severity: 'warning',

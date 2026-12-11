@@ -2,9 +2,16 @@
 
 bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A student picks a CycloneDX 1.7 JSON BOM and writes one sentence about what changed. bomcheck then validates the file against the official CycloneDX 1.7 JSON schema and checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI).
 
+bomcheck works in three stages and stops at the first that fails:
+1. Is the file valid JSON?
+2. Does it conform to CycloneDX 1.7?
+3. Only if both pass, are the CISA data fields filled in?
+
 Everything runs in the student's browser. There is no server, no account and nothing is uploaded.
 
-The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md).
+The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md), and how bomcheck was tested in [docs/test-report.md](docs/test-report.md).
+
+The [examples](examples) folder holds 122 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
 
 ## What students get
 
@@ -51,7 +58,8 @@ The `deploy-app` workflow builds the page and publishes it on GitHub Pages on ev
 
 ```sh
 npm install          # also downloads the CycloneDX 1.7 schemas and verifies their checksums
-npm test             # checker tests
+npm test             # checker tests, including the 122 example BOMs in examples/
+npm -w packages/checker run examples -- ../../examples   # regenerate examples/ after changing the frames or the rules
 npm run build        # the web page, in app/dist
 npm -w app run dev   # local dev server
 ```
