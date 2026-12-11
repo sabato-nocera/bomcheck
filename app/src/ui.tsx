@@ -1,4 +1,4 @@
-import type { FieldState } from '@bomcheck/checker';
+import type { FieldState } from '@bomcheck/checker/meta';
 import type { ReactNode } from 'react';
 
 export const STATE_INFO: Record<FieldState, { symbol: string; label: string; tone: 'good' | 'warning' | 'neutral' | 'serious' | 'critical' }> = {

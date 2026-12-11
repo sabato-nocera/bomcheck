@@ -98,4 +98,4 @@ Compared with `sbom-tools validate --standard cisa-2026`:
 
 ## Changing the rules
 
-Change the checker in `packages/checker`, add a test, and bump `RULES_VERSION` in `packages/checker/src/meta.ts`. Every stored result records the rules version it was computed with.
+Change the checker in `packages/checker`, add a test, and bump `RULES_VERSION` in `packages/checker/src/meta.ts`. Every result and every log entry records the rules version it was computed with.

@@ -1,48 +1,21 @@
-// Interaction tracking: events are queued and sent in batches to log_events().
-import { supabase } from './supabase';
+// Interaction events, written to the browser's log (see log.ts). Nothing is sent anywhere.
+import { append } from './log';
 
-export const sessionId: string = crypto.randomUUID();
-type Detail = Record<string, unknown> | undefined;
-interface Ev {
-  kind: string;
-  detail?: Detail;
-  at: string;
-  session: string;
+export function track(kind: string, detail?: Record<string, unknown>): void {
+  void append(kind, detail).catch(() => undefined);
 }
 
-let queue: Ev[] = [];
-let timer: number | undefined;
-let enabled = false;
-
-export function enableTracking(on: boolean): void {
-  enabled = on;
-  if (on) void flush();
+export function startTracking(): void {
+  track('page_opened', {
+    screen: `${window.screen.width}x${window.screen.height}`,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    language: navigator.language,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    userAgent: navigator.userAgent,
+  });
+  document.addEventListener('visibilitychange', () => track(document.visibilityState === 'visible' ? 'page_visible' : 'page_hidden'));
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') track('heartbeat');
+  }, 60000);
+  window.addEventListener('error', (e) => track('page_error', { message: String(e.message).slice(0, 300) }));
 }
-
-export function track(kind: string, detail?: Detail): void {
-  queue.push({ kind, detail, at: new Date().toISOString(), session: sessionId });
-  if (queue.length >= 25) void flush();
-  else if (timer === undefined) timer = window.setTimeout(() => void flush(), 8000);
-}
-
-export async function flush(): Promise<void> {
-  if (timer !== undefined) {
-    window.clearTimeout(timer);
-    timer = undefined;
-  }
-  if (!enabled || queue.length === 0) return;
-  const batch = queue.slice(0, 200);
-  queue = queue.slice(200);
-  const { error } = await supabase.rpc('log_events', { p_events: batch });
-  if (error) queue = [...batch, ...queue].slice(-1000); // retry later, keep memory bounded
-}
-
-// Time on page: visibility changes and a heartbeat while visible.
-document.addEventListener('visibilitychange', () => {
-  track(document.visibilityState === 'visible' ? 'page_visible' : 'page_hidden');
-  if (document.visibilityState === 'hidden') void flush();
-});
-window.setInterval(() => {
-  if (document.visibilityState === 'visible') track('heartbeat');
-}, 60000);
-window.addEventListener('error', (e) => track('client_error', { message: String(e.message).slice(0, 300) }));

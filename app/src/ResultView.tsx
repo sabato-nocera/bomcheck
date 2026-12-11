@@ -37,7 +37,7 @@ function reasons(r: CheckResult): string[] {
   return out;
 }
 
-export function ResultView({ result, official, uploadId }: { result: CheckResult; official: boolean; uploadId?: string }) {
+export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
   const [category, setCategory] = useState('all');
   const [type, setType] = useState('all');
   const [stateFilter, setStateFilter] = useState<'all' | FieldState>('all');
@@ -64,7 +64,7 @@ export function ResultView({ result, official, uploadId }: { result: CheckResult
   const changeFilter = (name: string, value: string, set: (v: never) => void) => {
     set(value as never);
     setPage(0);
-    track('filter_changed', { upload: uploadId, filter: name, value });
+    track('filter_changed', { check: checkSeq, filter: name, value });
   };
 
   if (!result.input.parsed) {
@@ -94,8 +94,7 @@ export function ResultView({ result, official, uploadId }: { result: CheckResult
           <div className="grow">
             <h2>Result</h2>
             <p className="muted small">
-              {official ? 'Official result (verified by the server).' : 'Result computed in your browser; the official check follows.'} {formatBytes(result.input.bytes)},{' '}
-              {result.stats.components} component(s), rules {result.tool.rules}.
+              {formatBytes(result.input.bytes)}, {result.stats.components} component(s), rules {result.tool.rules}.
             </p>
           </div>
           <div>
@@ -239,7 +238,7 @@ export function ResultView({ result, official, uploadId }: { result: CheckResult
               setSearch(e.target.value);
               setPage(0);
             }}
-            onBlur={() => search && track('filter_changed', { upload: uploadId, filter: 'search', value: search.slice(0, 80) })}
+            onBlur={() => search && track('filter_changed', { check: checkSeq, filter: 'search', value: search.slice(0, 80) })}
             aria-label="Search components"
           />
           <select value={category} onChange={(e) => changeFilter('category', e.target.value, setCategory)} aria-label="Category">
@@ -298,7 +297,7 @@ export function ResultView({ result, official, uploadId }: { result: CheckResult
                   onToggle={() => {
                     const next = open === c.index ? null : c.index;
                     setOpen(next);
-                    if (next !== null) track('component_expanded', { upload: uploadId, path: c.path });
+                    if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
                   }}
                 />
               ))}

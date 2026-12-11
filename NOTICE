@@ -51,5 +51,5 @@ packages/checker/src/document.ts. Licensed under the MIT License:
 ------------------------------------------------------------------------------
 Runtime libraries (installed from npm, under their own licences): ajv and
 ajv-formats (MIT), packageurl-js (MIT), spdx-expression-parse (MIT),
-spdx-license-ids (CC0-1.0), React (MIT), @supabase/supabase-js (MIT),
-JSZip (MIT or GPL-3.0, used under MIT).
+spdx-license-ids (CC0-1.0), React (MIT), JSZip (MIT or GPL-3.0, used under
+MIT).

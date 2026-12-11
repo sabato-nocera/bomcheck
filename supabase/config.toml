@@ -1,5 +1,0 @@
-# Minimal Supabase CLI configuration for bomcheck.
-project_id = "bomcheck"
-
-[functions.admin-users]
-verify_jwt = false

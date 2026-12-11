@@ -10,12 +10,7 @@
   "scripts": {
     "postinstall": "node scripts/fetch-schemas.mjs",
     "test": "npm -w packages/checker run test",
-    "build": "npm -w app run build",
-    "verify": "tsx scripts/verify-uploads.ts"
+    "build": "npm -w app run build"
   },
-  "license": "Apache-2.0",
-  "devDependencies": {
-    "@supabase/supabase-js": "2.120.0",
-    "tsx": "4.23.15"
-  }
+  "license": "Apache-2.0"
 }
