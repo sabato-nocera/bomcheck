@@ -1,0 +1,183 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkBom, diffResults, type CheckResult } from '../src/index.js';
+import { lineIndex } from '../src/lines.js';
+
+const NOW = new Date('2026-12-11T10:00:00Z');
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+
+/** Minimal valid CycloneDX 1.7 document with one component; override parts as needed. */
+function bom(component: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    bomFormat: 'CycloneDX',
+    specVersion: '1.7',
+    version: 1,
+    metadata: {
+      timestamp: '2026-12-01T10:00:00Z',
+      lifecycles: [{ phase: 'build' }],
+      tools: { components: [{ type: 'application', name: 'tool', version: '1.0' }] },
+      authors: [{ name: 'Team A' }],
+      component: { type: 'application', 'bom-ref': 'app', name: 'app', version: '1', manufacturer: { name: 'Team A' } },
+    },
+    components: [{ 'bom-ref': 'c1', type: 'library', name: 'lib', version: '1.0.0', ...component }],
+    dependencies: [{ ref: 'app', dependsOn: ['c1'] }, { ref: 'c1', dependsOn: [] }],
+    ...extra,
+  });
+}
+const comp = (r: CheckResult) => r.components.find((c) => c.path === 'components[0]')!;
+
+describe('fixtures', () => {
+  it('scores the good sample and explains why it is not fully compliant', () => {
+    const r = checkBom(fixture('good.cdx.json'), { now: NOW });
+    expect(r.schema.valid).toBe(true);
+    expect(r.document.dataFormatVersion.state).toBe('asserted');
+    expect(r.document.toolVersion.state).toBe('declared-unknown');
+    // Hardware licences declared not applicable: not a CISA option, so not compliant.
+    expect(r.compliant).toBe(false);
+    const sensor = r.components.find((c) => c.name === 'BME280')!;
+    expect(sensor.category).toBe('hardware');
+    expect(sensor.fields.license.state).toBe('declared-not-applicable');
+    expect(sensor.fields.hashValue.state).toBe('declared-unknown');
+    expect(sensor.fields.identifiers.form).toBe('cpe+cdx:device:sku');
+    expect(r.components.find((c) => c.type === 'data')!.fields.identifiers.state).toBe('declared-withheld');
+    expect(r.scores.compliance).toBeGreaterThan(r.scores.completeness);
+  });
+
+  it('reports every problem in the bad sample', () => {
+    const r = checkBom(fixture('bad.cdx.json'), { now: NOW });
+    expect(r.schema.valid).toBe(false);
+    expect(r.document.dataFormatVersion.state).toBe('invalid');
+    expect(r.document.sbomAuthor.form).toBe('tools-only');
+    expect(r.document.toolName.state).toBe('placeholder');
+    expect(r.document.timestamp.state).toBe('invalid');
+    const [requests, dht, flask] = r.components;
+    expect(requests!.fields.producer.form).toBe('supplier-only');
+    expect(requests!.fields.version.state).toBe('placeholder');
+    expect(requests!.fields.identifiers.state).toBe('invalid');
+    expect(requests!.fields.hashValue.state).toBe('placeholder');
+    expect(requests!.fields.license.form).toBe('name-only');
+    expect(dht!.fields.producer.state).toBe('invalid');
+    expect(dht!.fields.version.state).toBe('empty');
+    expect(dht!.fields.license.state).toBe('empty');
+    expect(dht!.notes.map((n) => n.code)).toContain('cpe-part-mismatch');
+    expect(flask!.fields.version.form).toBe('versionRange');
+    expect(flask!.fields.hashAlgorithm.form).toBe('not-approved');
+    expect(flask!.fields.dependencies.form).toBe('no-bom-ref');
+    const codes = r.diagnostics.map((d) => d.code);
+    expect(codes).toEqual(expect.arrayContaining(['duplicate-bom-ref', 'dependency-unknown-ref', 'marker-unrecognised', 'no-target']));
+    expect(r.diagnostics.find((d) => d.code === 'duplicate-bom-ref')!.line).toBe(11);
+  });
+});
+
+describe('field states', () => {
+  it('treats NOASSERTION as declared unknown and NONE as not applicable', () => {
+    const r = checkBom(bom({ version: 'NOASSERTION', licenses: [{ expression: 'NONE' }] }), { now: NOW });
+    expect(comp(r).fields.version.state).toBe('declared-unknown');
+    expect(comp(r).fields.license.state).toBe('declared-not-applicable');
+  });
+
+  it('lets a marker replace a placeholder but not a real value', () => {
+    const r = checkBom(
+      bom({
+        version: 'TBD',
+        purl: 'pkg:npm/lib@1.0.0',
+        properties: [
+          { name: 'bomcheck:withheld', value: 'version: commercial reasons' },
+          { name: 'bomcheck:unknown', value: 'identifiers' },
+        ],
+      }),
+      { now: NOW },
+    );
+    const c = comp(r);
+    expect(c.fields.version.state).toBe('declared-withheld');
+    expect(c.fields.version.marker?.reason).toBe('commercial reasons');
+    expect(c.fields.identifiers.state).toBe('asserted');
+    expect(c.fields.identifiers.messages?.[0]).toMatch(/a value is present/);
+  });
+
+  it('distinguishes missing, empty and placeholder', () => {
+    const r = checkBom(bom({ hashes: [], licenses: [{ license: { name: 'TBD' } }] }), { now: NOW });
+    const c = comp(r);
+    expect(c.fields.producer.state).toBe('missing');
+    expect(c.fields.hashValue.state).toBe('empty');
+    expect(c.fields.license.state).toBe('placeholder');
+  });
+
+  it('checks digests against their algorithm and approval', () => {
+    const sha256 = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91';
+    const short = checkBom(bom({ hashes: [{ alg: 'SHA-512', content: sha256 }] }), { now: NOW });
+    expect(comp(short).fields.hashValue.state).toBe('invalid');
+    const weakAndStrong = checkBom(
+      bom({ hashes: [{ alg: 'MD5', content: 'd41d8cd98f00b204e9800998ecf8427e' }, { alg: 'SHA-256', content: sha256 }] }),
+      { now: NOW },
+    );
+    expect(comp(weakAndStrong).fields.hashAlgorithm.state).toBe('asserted');
+  });
+
+  it('accepts named licences only with a URL or text', () => {
+    const withUrl = checkBom(bom({ licenses: [{ license: { name: 'Vendor EULA', url: 'https://vendor.eu/eula' } }] }), { now: NOW });
+    expect(comp(withUrl).fields.license.form).toBe('name+url');
+    const spdxInName = checkBom(bom({ licenses: [{ license: { name: 'MIT' } }] }), { now: NOW });
+    expect(comp(spdxInName).fields.license.form).toBe('name-is-spdx-id');
+  });
+
+  it('accepts a serial number as the SBOM version', () => {
+    const doc = JSON.parse(bom({}));
+    delete doc.version;
+    doc.serialNumber = 'urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79';
+    const r = checkBom(JSON.stringify(doc), { now: NOW });
+    expect(r.document.sbomVersion.form).toBe('serialNumber');
+  });
+
+  it('declares dependencies unknown through compositions', () => {
+    const doc = JSON.parse(bom({}));
+    doc.dependencies = [{ ref: 'app', dependsOn: ['c1'] }];
+    doc.compositions = [{ aggregate: 'unknown', dependencies: ['c1'] }];
+    const r = checkBom(JSON.stringify(doc), { now: NOW });
+    expect(comp(r).fields.dependencies.state).toBe('declared-unknown');
+  });
+
+  it('flags timestamps in the future', () => {
+    const doc = JSON.parse(bom({}));
+    doc.metadata.timestamp = '2030-01-01T00:00:00Z';
+    expect(checkBom(JSON.stringify(doc), { now: NOW }).document.timestamp.form).toBe('future');
+  });
+});
+
+describe('scores and badge', () => {
+  it('gives a fully filled BOM 100 and the badge', () => {
+    const sha = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91';
+    const doc = JSON.parse(
+      bom({ manufacturer: { name: 'Lib Org' }, purl: 'pkg:npm/lib@1.0.0', hashes: [{ alg: 'SHA-256', content: sha }], licenses: [{ license: { id: 'MIT' } }] }),
+    );
+    Object.assign(doc.metadata.component, { purl: 'pkg:generic/app@1', hashes: [{ alg: 'SHA-256', content: sha }], licenses: [{ license: { id: 'MIT' } }] });
+    const r = checkBom(JSON.stringify(doc), { now: NOW });
+    expect(r.scores).toEqual({ compliance: 100, completeness: 100 });
+    expect(r.compliant).toBe(true);
+  });
+
+  it('never awards the badge to an invalid file', () => {
+    expect(checkBom('{"bomFormat": "CycloneDX"', { now: NOW }).input.parsed).toBe(false);
+  });
+});
+
+describe('diff', () => {
+  it('reports state changes between uploads', () => {
+    const a = checkBom(bom({}), { now: NOW });
+    const b = checkBom(bom({ licenses: [{ license: { id: 'MIT' } }], 'bom-ref': 'regenerated-ref' }), { now: NOW });
+    const d = diffResults(a, b);
+    expect(d.changes.find((c) => c.element === 'license')).toMatchObject({ from: 'missing', to: 'asserted' });
+    expect(d.improved).toBeGreaterThan(0);
+    expect(d.componentsAdded).toEqual([]);
+  });
+});
+
+describe('line index', () => {
+  it('finds lines of nested pointers', () => {
+    const text = '{\n "a": [\n  {"b": 1},\n  {\n   "c": "x"\n  }\n ]\n}';
+    const m = lineIndex(text, ['/a/1', '/a/1/c', '/a/0/b']);
+    expect(m.get('/a/0/b')).toBe(3);
+    expect(m.get('/a/1')).toBe(4);
+    expect(m.get('/a/1/c')).toBe(5);
+  });
+});

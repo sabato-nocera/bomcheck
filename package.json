@@ -1,0 +1,21 @@
+{
+  "name": "bomcheck",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/checker",
+    "app"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/fetch-schemas.mjs",
+    "test": "npm -w packages/checker run test",
+    "build": "npm -w app run build",
+    "verify": "tsx scripts/verify-uploads.ts"
+  },
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@supabase/supabase-js": "2.120.0",
+    "tsx": "4.23.15"
+  }
+}

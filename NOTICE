@@ -1,0 +1,55 @@
+bomcheck
+Copyright 2026 Sabato Nocera
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes or adapts the following third-party work.
+
+------------------------------------------------------------------------------
+CycloneDX 1.7 JSON schemas (bom-1.7.schema.json, spdx.schema.json,
+jsf-0.82.schema.json, cryptography-defs.schema.json)
+https://github.com/CycloneDX/specification
+Copyright OWASP Foundation. Licensed under the Apache License, Version 2.0.
+Downloaded at install time by scripts/fetch-schemas.mjs and bundled into the
+built web app; not stored in this repository.
+
+------------------------------------------------------------------------------
+sbomqs - https://github.com/interlynk-io/sbomqs
+Copyright 2023 Interlynk.io. Licensed under the Apache License, Version 2.0.
+Adapted: the field mappings of the NTIA 2026 / CISA 2026 profile
+(pkg/scorer/v2/profiles/ntia_2026.go) in packages/checker/src/components.ts
+and packages/checker/src/document.ts.
+
+------------------------------------------------------------------------------
+sbom-tools - https://github.com/sbom-tool/sbom-tools
+Adapted: placeholder and sentinel lists (src/model/known.rs) and the CISA 2026
+checks (src/quality/compliance/cisa2026.rs) in packages/checker/src/text.ts,
+packages/checker/src/hashes.ts, packages/checker/src/components.ts and
+packages/checker/src/document.ts. Licensed under the MIT License:
+
+  MIT License
+
+  Copyright (c) 2026 SBOM-Tools
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+------------------------------------------------------------------------------
+Runtime libraries (installed from npm, under their own licences): ajv and
+ajv-formats (MIT), packageurl-js (MIT), spdx-expression-parse (MIT),
+spdx-license-ids (CC0-1.0), React (MIT), @supabase/supabase-js (MIT),
+JSZip (MIT or GPL-3.0, used under MIT).

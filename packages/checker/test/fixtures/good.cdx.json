@@ -1,0 +1,83 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-01T10:00:00Z",
+    "lifecycles": [{ "phase": "build" }],
+    "tools": { "components": [{ "type": "application", "name": "Microsoft 365 Copilot", "version": "NOASSERTION" }] },
+    "authors": [{ "name": "Team Weather Station" }],
+    "component": {
+      "type": "device",
+      "bom-ref": "station",
+      "name": "Weather Station",
+      "version": "1.0.0",
+      "manufacturer": { "name": "Team Weather Station" },
+      "properties": [
+        { "name": "bomcheck:part-number", "value": "WS-2026-01" },
+        { "name": "bomcheck:unknown", "value": "hashes: no single executable artifact for the assembled device" },
+        { "name": "bomcheck:not-applicable", "value": "licenses: hardware assembly" }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "library", "bom-ref": "numpy", "name": "numpy", "version": "1.26.4",
+      "manufacturer": { "name": "NumPy Developers" },
+      "purl": "pkg:pypi/numpy@1.26.4",
+      "hashes": [{ "alg": "SHA-256", "content": "2a02aba9ed12e4ac4eb3ea9421c420301a0c6460d9830d74a9df87efa4912010" }],
+      "licenses": [{ "license": { "id": "BSD-3-Clause" } }]
+    },
+    {
+      "type": "library", "bom-ref": "tflite-runtime", "name": "tflite-runtime", "version": "2.14.0",
+      "manufacturer": { "name": "Google LLC" },
+      "purl": "pkg:pypi/tflite-runtime@2.14.0",
+      "hashes": [{ "alg": "SHA-256", "content": "9f9c27a4a7d4e2f3c4d1b0e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8" }],
+      "licenses": [{ "expression": "Apache-2.0" }]
+    },
+    {
+      "type": "operating-system", "bom-ref": "rpios", "name": "Raspberry Pi OS", "version": "2024-11-19",
+      "manufacturer": { "name": "Raspberry Pi Ltd" },
+      "cpe": "cpe:2.3:o:raspberrypi:raspberry_pi_os:2024-11-19:*:*:*:*:*:*:*",
+      "hashes": [{ "alg": "SHA-256", "content": "6ac3a10a1f144c7e2a0b6c3f6d6e0c1b5f4a3d2c1b0a9f8e7d6c5b4a3f2e1d0c" }],
+      "licenses": [{ "license": { "name": "Raspberry Pi OS licence", "url": "https://www.raspberrypi.com/software/" } }]
+    },
+    {
+      "type": "device", "bom-ref": "bme280", "name": "BME280", "version": "rev 1.0",
+      "manufacturer": { "name": "Bosch Sensortec" },
+      "cpe": "cpe:2.3:h:bosch:bme280:-:*:*:*:*:*:*:*",
+      "properties": [
+        { "name": "cdx:device:sku", "value": "0273141235" },
+        { "name": "bomcheck:unknown", "value": "hashes: no executable artifact for a sensor" },
+        { "name": "bomcheck:not-applicable", "value": "licenses" }
+      ]
+    },
+    {
+      "type": "machine-learning-model", "bom-ref": "rain-model", "name": "rain-nowcast", "version": "0.3",
+      "authors": [{ "name": "Team Weather Station" }],
+      "purl": "pkg:generic/rain-nowcast@0.3",
+      "hashes": [{ "alg": "SHA-512", "content": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" }],
+      "licenses": [{ "license": { "id": "CC-BY-4.0" } }]
+    },
+    {
+      "type": "data", "bom-ref": "dataset", "name": "ERA5 hourly subset", "version": "2025-06",
+      "manufacturer": { "name": "European Centre for Medium-Range Weather Forecasts" },
+      "properties": [{ "name": "bomcheck:withheld", "value": "identifiers: internal dataset id" }],
+      "hashes": [{ "alg": "SHA-256", "content": "0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6" }],
+      "licenses": [{ "license": { "id": "CC-BY-4.0" } }],
+      "data": [{ "type": "dataset", "name": "ERA5 hourly subset" }]
+    }
+  ],
+  "dependencies": [
+    { "ref": "station", "dependsOn": ["rpios", "bme280", "numpy", "tflite-runtime", "rain-model"] },
+    { "ref": "rpios", "dependsOn": [] },
+    { "ref": "bme280", "dependsOn": [] },
+    { "ref": "numpy", "dependsOn": [] },
+    { "ref": "tflite-runtime", "dependsOn": ["numpy"] },
+    { "ref": "rain-model", "dependsOn": ["dataset"] },
+    { "ref": "dataset", "dependsOn": [] }
+  ],
+  "compositions": [{ "aggregate": "complete", "assemblies": ["station"] }]
+}
