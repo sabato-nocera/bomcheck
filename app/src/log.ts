@@ -145,13 +145,6 @@ export async function allEntries(): Promise<LogEntry[]> {
   return (await done(d.transaction('entries').objectStore('entries').getAll())) as LogEntry[];
 }
 
-/** The most recent "check" entry, if any. */
-export async function lastCheck(): Promise<LogEntry | undefined> {
-  const entries = await allEntries();
-  for (let i = entries.length - 1; i >= 0; i--) if (entries[i]!.kind === 'check') return entries[i];
-  return undefined;
-}
-
 export async function exportLog(): Promise<LogExport> {
   return exclusive(async () => {
     const d = await db();

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { COMPONENT_LABELS, DOCUMENT_LABELS, RULES_VERSION, BOMCHECK_VERSION, type CheckResult, type StoredSummary } from '@bomcheck/checker/meta';
+import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult, type StoredSummary } from '@bomcheck/checker/meta';
 import { MAX_BYTES, checkInWorker } from './check';
-import { append, exportLog, lastCheck, logStatus, sha256Hex, type LogEntry } from './log';
+import { append, exportLog, logStatus, sha256Hex, type LogEntry } from './log';
 import { ResultView } from './ResultView';
 import { Notice, Spinner, downloadBlob, formatBytes, formatTime } from './ui';
 import { startTracking, track } from './track';
@@ -26,10 +26,8 @@ interface Current {
   bytes: Uint8Array;
   result: CheckResult;
   entry: LogEntry;
-  previous?: LogEntry;
 }
 
-const LABEL: Record<string, string> = { ...DOCUMENT_LABELS, ...COMPONENT_LABELS };
 
 let started = false;
 
@@ -68,7 +66,6 @@ export function App() {
       setStep('checking');
       const out = await checkInWorker(bytes, sha256);
       setStep('saving');
-      const previous = await lastCheck();
       const detail: CheckDetail = {
         file: file.name,
         bytes: file.size,
@@ -80,7 +77,7 @@ export function App() {
         summary: out.summary,
       };
       const entry = await append('check', detail);
-      setCurrent({ fileName: file.name, bytes, result: out.result, entry, previous });
+      setCurrent({ fileName: file.name, bytes, result: out.result, entry });
       setNote('');
       setFile(null);
       setInputKey((k) => k + 1);
@@ -183,63 +180,10 @@ export function App() {
                 </div>
               </div>
             </div>
-            {current.previous && <Comparison previous={current.previous} now={current.entry} />}
             <ResultView result={current.result} checkSeq={current.entry.seq} />
           </div>
         )}
       </main>
     </>
-  );
-}
-
-function Comparison({ previous, now }: { previous: LogEntry; now: LogEntry }) {
-  const a = (previous.detail as CheckDetail).summary;
-  const b = (now.detail as CheckDetail).summary;
-  if (!a || !b) return null;
-  const before = new Map(a.elements.map((e) => [e.id, e]));
-  const fmt = (e?: { pass: number; total: number }) => (e ? `${e.pass}/${e.total}` : '–');
-  const score = (v: number | null | undefined) => (typeof v === 'number' ? v.toFixed(1) : 'not checked');
-  const stage = (x: StoredSummary) => (x.stoppedAt === 'json' ? '1 (JSON)' : x.stoppedAt === 'standard' ? '2 (CycloneDX 1.7)' : '3 (data fields)');
-  const ids = b.elements.length ? b.elements.map((e) => e.id) : a.elements.map((e) => e.id);
-  const after = new Map(b.elements.map((e) => [e.id, e]));
-  return (
-    <div className="card">
-      <h3>Compared with your previous check</h3>
-      <p className="small muted">
-        {(previous.detail as CheckDetail).file} · {formatTime(previous.at)}
-      </p>
-      <p>
-        stage reached {stage(a)} → {stage(b)} · CISA compliance {score(a.compliance)} → {score(b.compliance)} · information completeness {score(a.completeness)} →{' '}
-        {score(b.completeness)} · {a.compliant ? 'compliant' : 'not compliant'} → {b.compliant ? 'compliant' : 'not compliant'} · schema errors {a.schemaErrors} →{' '}
-        {b.schemaErrors}
-      </p>
-      {ids.length > 0 && (
-      <div className="table-wrap" style={{ maxHeight: 'none' }}>
-        <table>
-          <thead>
-            <tr>
-              <th>CISA 2026 element</th>
-              <th className="num">Previous</th>
-              <th className="num">Now</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ids.map((id) => {
-              const p = before.get(id);
-              const e = after.get(id);
-              const changed = !p || !e || p.pass !== e.pass || p.total !== e.total;
-              return (
-                <tr key={id} style={changed ? { fontWeight: 600 } : undefined}>
-                  <td>{LABEL[id] ?? id}</td>
-                  <td className="num">{fmt(p)}</td>
-                  <td className="num">{fmt(e)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      )}
-    </div>
   );
 }

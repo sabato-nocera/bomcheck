@@ -20,7 +20,6 @@ The [examples](examples) folder holds 122 example BOMs, built by category partit
   - the schema errors with line numbers
   - the state of every CISA field for the document and for every component
   - neutral diagnostics
-- **A comparison with their previous check**: both scores and the totals per CISA element.
 - **A ZIP to hand in**, one per check, containing:
   - the BOM exactly as checked
   - `result.json`: the full result they saw
