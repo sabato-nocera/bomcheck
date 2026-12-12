@@ -131,3 +131,28 @@ describe('declared withheld', () => {
     expect(r.components.find((x) => x.name === 'mbedtls')!.fields.license.state).toBe('asserted');
   });
 });
+
+describe('generation context written in the wrong form', () => {
+  const withLifecycles = (lifecycles: unknown) => {
+    const b = structuredClone(BASE) as Record<string, any>;
+    b.metadata.lifecycles = lifecycles;
+    return JSON.stringify(b, null, 2);
+  };
+  it('explains that NOASSERTION goes in "name", not in "phase"', async () => {
+    const r = await checkBom(withLifecycles([{ phase: 'NOASSERTION' }]), { now: NOW });
+    expect(r.stoppedAt).toBe('standard');
+    const d = r.diagnostics.find((x) => x.code === 'lifecycle')!;
+    expect(d.message).toMatch(/phase is "NOASSERTION", which is not a CycloneDX phase/);
+    expect(d.hint).toMatch(/write "name" instead of "phase": \{ "name": "NOASSERTION" \}/);
+    expect(d.line).toBeGreaterThan(0);
+  });
+  it('explains that an entry has either "phase" or "name"', async () => {
+    const r = await checkBom(withLifecycles([{ phase: 'build', name: 'NOASSERTION' }]), { now: NOW });
+    expect(r.diagnostics.find((x) => x.code === 'lifecycle')!.message).toMatch(/has both "phase" and "name"/);
+  });
+  it('accepts { "name": "NOASSERTION" } as declared unknown', async () => {
+    const r = await checkBom(withLifecycles([{ name: 'NOASSERTION' }]), { now: NOW });
+    expect(r.stoppedAt).toBeUndefined();
+    expect(r.document!.generationContext.state).toBe('declared-unknown');
+  });
+});

@@ -81,7 +81,7 @@ export function ResultSummary({ result }: { result: CheckResult }) {
       </div>
       {s ? (
         <div className="scores">
-          <Score label="CISA compliance" value={s.compliance} sub="values given or declared unknown" />
+          <Score label="CISA compliance" value={s.compliance} sub="values given, declared unknown or withheld" />
           <Score label="Information completeness" value={s.completeness} sub="only values given" />
           <div className="score score-plain">
             <div className="score-value">

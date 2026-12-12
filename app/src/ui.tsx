@@ -73,7 +73,7 @@ export function StateKey() {
             <td>
               <strong>Satisfied</strong>
             </td>
-            <td>items in a state that satisfies CISA (asserted or declared unknown), out of all items.</td>
+            <td>items in a state that satisfies CISA (asserted, declared unknown or declared withheld), out of all items.</td>
           </tr>
           <tr>
             <td>

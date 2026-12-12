@@ -83,6 +83,29 @@ export function describeNotCycloneDx(obj: Record<string, unknown>): Diagnostic[]
     });
     return out;
   }
+  // Generation context: "phase" accepts only the values CycloneDX defines; anything else
+  // (including NOASSERTION) is written as a custom lifecycle with "name".
+  const PHASES = ['design', 'pre-build', 'build', 'post-build', 'operations', 'discovery', 'decommission'];
+  const meta = obj.metadata;
+  const lcs = meta && typeof meta === 'object' && !Array.isArray(meta) ? (meta as Record<string, unknown>).lifecycles : undefined;
+  if (Array.isArray(lcs)) {
+    lcs.forEach((lc, i) => {
+      if (!lc || typeof lc !== 'object' || Array.isArray(lc)) return;
+      const o = lc as Record<string, unknown>;
+      const path = `metadata.lifecycles[${i}]`;
+      if (o.phase !== undefined && o.name !== undefined) {
+        out.push({ severity: 'error', code: 'lifecycle', message: `${path} has both "phase" and "name".`, hint: 'Each lifecycle entry has either "phase" (one of the CycloneDX phases) or "name" (any other phase, or NOASSERTION), not both.', path });
+      } else if (o.phase !== undefined && !(typeof o.phase === 'string' && PHASES.includes(o.phase))) {
+        out.push({
+          severity: 'error',
+          code: 'lifecycle',
+          message: `${path}.phase is ${JSON.stringify(o.phase)}, which is not a CycloneDX phase.`,
+          hint: `"phase" accepts only ${PHASES.join(', ')}. For any other phase, or to declare the phase unknown, write "name" instead of "phase": { "name": "NOASSERTION" }.`,
+          path: `${path}.phase`,
+        });
+      }
+    });
+  }
   const sv = obj.specVersion;
   if (sv === undefined) {
     out.push({ severity: 'error', code: 'spec-version', message: 'specVersion is missing.', hint: 'Add "specVersion": "1.7" at the top level, next to "bomFormat": "CycloneDX".', path: 'specVersion' });

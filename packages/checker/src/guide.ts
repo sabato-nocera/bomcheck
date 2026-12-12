@@ -102,7 +102,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
     accepts: [
       'At least one entry in metadata.lifecycles: a phase (design, pre-build, build, post-build, operations, discovery, decommission) or a named custom phase.',
     ],
-    unknown: 'Write a custom lifecycle whose name is NOASSERTION: { "name": "NOASSERTION" } (or WITHHELD, if you choose not to disclose it).',
+    unknown: 'Write the entry with "name" instead of "phase": { "name": "NOASSERTION" } (or WITHHELD, if you choose not to disclose it). "phase" accepts only the seven CycloneDX phases, so "phase": "NOASSERTION" is not valid CycloneDX.',
     where: ['metadata.lifecycles[].phase', 'metadata.lifecycles[].name'],
     example: '"metadata": {\n  "lifecycles": [{ "phase": "build" }]\n}',
     links: [{ label: 'CycloneDX: metadata.lifecycles', url: `${CDX}metadata_lifecycles` }],
