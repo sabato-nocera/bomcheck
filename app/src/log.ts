@@ -6,6 +6,7 @@
 //   hash = SHA-256( JSON.stringify([seq, at, kind, detail, prev]) ), hex-encoded
 // The first entry (kind "log_started") has prev = "".
 import { BOMCHECK_VERSION, RULES_VERSION } from '@bomcheck/checker/meta';
+import { BUILD } from './build';
 
 export interface LogEntry {
   seq: number;
@@ -25,7 +26,7 @@ interface Meta {
 export interface LogExport {
   format: 'bomcheck-log';
   formatVersion: 1;
-  tool: { name: 'bomcheck'; version: string; rules: string };
+  tool: { name: 'bomcheck'; version: string; rules: string; build: { commit: string; builtAt: string } };
   logId: string;
   startedAt: string;
   exportedAt: string;
@@ -133,7 +134,7 @@ async function ensureStarted(d: IDBDatabase | null): Promise<Meta> {
   const existing = await getMeta(d);
   if (existing) return existing;
   const meta: Meta = { id: 'meta', logId: crypto.randomUUID(), startedAt: new Date().toISOString() };
-  await write(d, 'log_started', { userAgent: navigator.userAgent, persistent: d !== null, version: BOMCHECK_VERSION, rules: RULES_VERSION }, meta);
+  await write(d, 'log_started', { userAgent: navigator.userAgent, persistent: d !== null, version: BOMCHECK_VERSION, rules: RULES_VERSION, build: BUILD }, meta);
   return meta;
 }
 
@@ -160,7 +161,7 @@ export async function exportLog(): Promise<LogExport> {
     return {
       format: 'bomcheck-log',
       formatVersion: 1,
-      tool: { name: 'bomcheck', version: BOMCHECK_VERSION, rules: RULES_VERSION },
+      tool: { name: 'bomcheck', version: BOMCHECK_VERSION, rules: RULES_VERSION, build: BUILD },
       logId: meta.logId,
       startedAt: meta.startedAt,
       exportedAt: new Date().toISOString(),

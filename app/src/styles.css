@@ -259,3 +259,4 @@ pre.excerpt { color: var(--text); }
   .score-label { font-size: 0.8rem; line-height: 1.2; }
   .score-sub { display: none; }
 }
+.page-foot { max-width: 1200px; margin: 0 auto; padding: 0.4rem 1.2rem 1.6rem; }

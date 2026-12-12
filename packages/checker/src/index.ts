@@ -54,7 +54,7 @@ function emptyResult(bytes: number, sha256: string | undefined, now: Date, stopp
 }
 
 /** Rules of the CycloneDX standard that the JSON schema cannot express. */
-const STANDARD_CODES = new Set(['duplicate-bom-ref', 'dependency-unknown-ref']);
+const STANDARD_CODES = new Set(['duplicate-bom-ref', 'dependency-unknown-ref', 'dependency-duplicate-entry']);
 
 function addLineNumbers(text: string, result: CheckResult): void {
   const wanted = new Set<string>();

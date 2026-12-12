@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import JSZip from 'jszip';
 import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult, type StoredSummary } from '@bomcheck/checker/meta';
+import { BUILD, BUILD_LABEL } from './build';
 import { MAX_BYTES, checkInWorker } from './check';
 import { allEntries, allVersions, append, exportLog, loadSigningKey, logStatus, saveVersion, sha256Hex, versionBytes, type LogEntry } from './log';
 import { ComponentsTab, ElementsTab, ResultSummary, StoppedView } from './ResultView';
@@ -36,6 +37,7 @@ export interface CheckDetail {
   ms: number;
   version: string;
   rules: string;
+  build?: { commit: string; builtAt: string };
   summary: StoredSummary;
 }
 
@@ -65,6 +67,8 @@ log.json        this browser's log: every check and page event, each entry chain
                 previous one by SHA-256 (see "hash" in log.json)
 versions/       every distinct BOM checked in this browser, named <first seen>-<sha256 prefix>-<file>;
                 "check" entries in log.json give each version's full SHA-256
+
+bomcheck ${BOMCHECK_VERSION}, rules ${RULES_VERSION}, build ${BUILD.commit} (built ${BUILD.builtAt || 'locally'})
 `;
 
 let started = false;
@@ -116,7 +120,7 @@ export function App() {
     const zip = new JSZip();
     const bomName = ['log.json', 'result.json', 'README.txt'].includes(c.fileName) ? `bom-${c.fileName}` : safeName(c.fileName);
     zip.file(bomName, c.bytes);
-    zip.file('result.json', JSON.stringify(c.result, null, 2));
+    zip.file('result.json', JSON.stringify({ ...c.result, tool: { ...c.result.tool, build: BUILD } }, null, 2));
     zip.file('log.json', JSON.stringify(log, null, 2));
     zip.file('README.txt', ZIP_README);
     for (const v of await allVersions()) {
@@ -161,6 +165,7 @@ export function App() {
         ms: out.ms,
         version: BOMCHECK_VERSION,
         rules: RULES_VERSION,
+        build: BUILD,
         summary: out.summary,
       };
       const entry = await append('check', detail);
@@ -372,12 +377,14 @@ export function App() {
                     selected file {detail.originalFile}: sha256 {detail.originalSha256}
                   </p>
                 )}
-                <p>rules {current.result.tool.rules}</p>
+                <p>
+                  rules {current.result.tool.rules} · build {BUILD_LABEL}
+                </p>
               </details>
             </section>
 
             {current.result.stoppedAt || !current.result.document ? (
-              <StoppedView result={current.result} />
+              <StoppedView key={current.entry.seq} result={current.result} />
             ) : (
               <section className="card tabs-card">
                 <div className="tabs" role="tablist">
@@ -411,6 +418,9 @@ export function App() {
 
         {(!current || current.result.stoppedAt || !current.result.document) && <History entries={entries} onDownload={downloadVersion} />}
       </main>
+      <footer className="page-foot small muted">
+        bomcheck {BOMCHECK_VERSION} · rules {RULES_VERSION} · build {BUILD_LABEL}
+      </footer>
     </>
   );
 }

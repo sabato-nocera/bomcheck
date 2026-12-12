@@ -1,6 +1,6 @@
 # bomcheck example BOMs
 
-This folder contains 130 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
+This folder contains 133 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
 
 `catalog.csv` (also `catalog.json`) lists every file with its expected outcome and the outcome bomcheck actually produced. The `matches` column says whether the two agree.
 

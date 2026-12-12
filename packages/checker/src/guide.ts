@@ -271,7 +271,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
       'An SPDX identifier in licenses[].license.id (e.g. "MIT") or an SPDX expression in licenses[].expression (e.g. "Apache-2.0 OR GPL-2.0-or-later").',
       'A licence without an SPDX identifier: its name together with a url (or the licence text). A bare name such as "MIT License" says neither, so it is invalid.',
     ],
-    unknown: 'Write NOASSERTION as the licence id, name or expression; or WITHHELD if you know the licence but choose not to disclose it (a bomcheck convention).',
+    unknown: 'Write NOASSERTION as the licence name, { "license": { "name": "NOASSERTION" } }, or as the expression; or WITHHELD if you know the licence but choose not to disclose it (a bomcheck convention). Not as the id: "id" accepts only SPDX identifiers, so { "id": "NOASSERTION" } is not valid CycloneDX.',
     where: ['components[].licenses[].license.id', 'components[].licenses[].expression', 'components[].licenses[].license.name + url'],
     example: '"licenses": [{ "license": { "id": "MIT" } }]',
     links: [

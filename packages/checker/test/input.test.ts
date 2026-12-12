@@ -156,3 +156,112 @@ describe('generation context written in the wrong form', () => {
     expect(r.document!.generationContext.state).toBe('declared-unknown');
   });
 });
+
+describe('lifecycle explanations keep the author\'s meaning (r8)', () => {
+  const hintFor = async (lifecycles: unknown) => {
+    const b = structuredClone(BASE) as Record<string, any>;
+    b.metadata.lifecycles = lifecycles;
+    const r = await checkBom(JSON.stringify(b, null, 2), { now: NOW });
+    expect(r.stoppedAt).toBe('standard');
+    return r.diagnostics.find((x) => x.code === 'lifecycle')!;
+  };
+  it('suggests WITHHELD for "phase": "WITHHELD", not NOASSERTION', async () => {
+    const d = await hintFor([{ phase: 'WITHHELD' }]);
+    expect(d.hint).toContain('{ "name": "WITHHELD" }');
+    expect(d.hint).not.toContain('NOASSERTION');
+  });
+  it('suggests NOASSERTION for UNKNOWN', async () => {
+    expect((await hintFor([{ phase: 'unknown' }])).hint).toContain('{ "name": "NOASSERTION" }');
+  });
+  it('keeps a custom phase name', async () => {
+    const d = await hintFor([{ phase: 'before build' }]);
+    expect(d.hint).toContain('{ "name": "before build" }');
+    expect(d.hint).not.toContain('NOASSERTION');
+  });
+  it('points to the exact spelling of a CycloneDX phase', async () => {
+    expect((await hintFor([{ phase: 'Post Build' }])).hint).toContain('{ "phase": "post-build" }');
+  });
+  it('offers both values when an entry has phase and name', async () => {
+    const d = await hintFor([{ phase: 'build', name: 'before release' }]);
+    expect(d.hint).toContain('{ "phase": "build" }');
+    expect(d.hint).toContain('{ "name": "before release" }');
+  });
+  it('explains a description next to a phase', async () => {
+    const d = await hintFor([{ phase: 'build', description: 'compiled on the Pi' }]);
+    expect(d.message).toMatch(/"description" next to "phase"/);
+    expect(d.hint).toMatch(/allowed only in an entry with "name"/);
+  });
+  it('accepts a custom phase with a description', async () => {
+    const b = structuredClone(BASE) as Record<string, any>;
+    b.metadata.lifecycles = [{ name: 'before build', description: 'from the requirements' }];
+    const r = await checkBom(JSON.stringify(b, null, 2), { now: NOW });
+    expect(r.stoppedAt).toBeUndefined();
+    expect(r.document!.generationContext.state).toBe('asserted');
+  });
+});
+
+describe('line numbers with LF, CRLF and CR line endings (r8)', () => {
+  const text = () => {
+    const b = structuredClone(BASE) as Record<string, any>;
+    b.metadata.lifecycles = [{ phase: 'build' }, { phase: 'NOASSERTION' }];
+    return JSON.stringify(b, null, 2);
+  };
+  const lf = text();
+  const expected = lf.split('\n').findIndex((l) => l.includes('"NOASSERTION"')) + 1;
+  for (const [name, eol] of [['LF', '\n'], ['CRLF', '\r\n'], ['CR', '\r']] as const) {
+    it(`gives the same line with ${name}`, async () => {
+      const r = await checkBom(lf.replace(/\n/g, eol), { now: NOW });
+      expect(r.diagnostics.find((x) => x.code === 'lifecycle')!.line).toBe(expected);
+      expect(r.schema.errors.find((e) => e.path.endsWith('.phase'))!.line).toBe(expected);
+    });
+  }
+  it('gives the right line and column for a JSON error with CR line endings', async () => {
+    const r = await checkBom('{\r  "a": [1, 2,]\r}', { now: NOW });
+    expect(r.diagnostics[0]!.line).toBe(2);
+    expect(r.diagnostics[0]!.column).toBe(14);
+    expect(r.diagnostics[0]!.excerpt).toBe('  "a": [1, 2,]');
+  });
+});
+
+describe('r8 rule changes', () => {
+  it('stops at stage 2 on two dependencies entries for the same bom-ref, whatever their order', async () => {
+    for (const first of [true, false]) {
+      const b = structuredClone(BASE) as Record<string, any>;
+      const extra = { ref: b.dependencies[0].ref, dependsOn: [] };
+      if (first) b.dependencies.unshift(extra); else b.dependencies.push(extra);
+      const r = await checkBom(JSON.stringify(b, null, 2), { now: NOW });
+      expect(r.stoppedAt).toBe('standard');
+      const d = r.diagnostics.find((x) => x.code === 'dependency-duplicate-entry')!;
+      expect(d.severity).toBe('error');
+      expect(d.hint).toMatch(/Merge the two/);
+      expect(d.line).toBeGreaterThan(0);
+    }
+  });
+  it('reads NOASSERTION and WITHHELD in a SWID tagId like in a purl', async () => {
+    for (const [word, state] of [['NOASSERTION', 'declared-unknown'], ['withheld', 'declared-withheld']] as const) {
+      const b = structuredClone(BASE) as Record<string, any>;
+      const lib = b.components.find((c: any) => c.name === 'mbedtls');
+      delete lib.purl;
+      lib.swid = { tagId: word, name: 'mbedtls' };
+      const r = await checkBom(JSON.stringify(b), { now: NOW });
+      expect(r.components.find((x) => x.name === 'mbedtls')!.fields.identifiers.state).toBe(state);
+    }
+  });
+  it('a real SWID tagId still counts as an identifier', async () => {
+    const b = structuredClone(BASE) as Record<string, any>;
+    const lib = b.components.find((c: any) => c.name === 'mbedtls');
+    delete lib.purl;
+    lib.swid = { tagId: 'arm.com-mbedtls-3.6.2', name: 'mbedtls' };
+    const r = await checkBom(JSON.stringify(b), { now: NOW });
+    expect(r.components.find((x) => x.name === 'mbedtls')!.fields.identifiers.state).toBe('asserted');
+  });
+  it('the licence advice no longer proposes "id": "NOASSERTION", which the schema rejects', async () => {
+    const { GUIDE } = await import('../src/guide.js');
+    expect(GUIDE.license.unknown).not.toMatch(/licence id, name/);
+    const b = structuredClone(BASE) as Record<string, any>;
+    b.components.find((c: any) => c.name === 'mbedtls').licenses = [{ license: { id: 'NOASSERTION' } }];
+    expect((await checkBom(JSON.stringify(b), { now: NOW })).stoppedAt).toBe('standard');
+    b.components.find((c: any) => c.name === 'mbedtls').licenses = [{ license: { name: 'NOASSERTION' } }];
+    expect((await checkBom(JSON.stringify(b), { now: NOW })).components.find((x) => x.name === 'mbedtls')!.fields.license.state).toBe('declared-unknown');
+  });
+});

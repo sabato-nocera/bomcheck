@@ -1,6 +1,6 @@
-# bomcheck rules (`cisa2026-cdx1.7-r7`)
+# bomcheck rules (`cisa2026-cdx1.7-r8`)
 
-bomcheck adds no conventions of its own. It reads only what CycloneDX 1.7 defines, plus the explicit-unknown values `NOASSERTION`, `UNKNOWN` and `NONE` used across SBOM tools (from SPDX). It judges them against the CISA 2026 text.
+bomcheck reads only what CycloneDX 1.7 defines, plus the explicit-unknown values `NOASSERTION`, `UNKNOWN` and `NONE` used across SBOM tools (from SPDX). It adds one convention of its own, `WITHHELD`, because CycloneDX has no way to say that information is known but withheld, which CISA asks authors to state (see *Withheld information* below). It judges everything against the CISA 2026 text.
 
 bomcheck checks one file in three stages and stops at the first one that fails:
 
@@ -8,13 +8,13 @@ bomcheck checks one file in three stages and stops at the first one that fails:
 2. **CycloneDX 1.7**: the file must meet all of these:
    - It is valid against the official CycloneDX **1.7** JSON schema. The schema is pinned to commit `52dc6af` of `CycloneDX/specification` and verified by checksum. String formats follow their RFCs: `date-time` is RFC 3339 (no offsets without a colon, no time-zone suffixes), `iri-reference` is RFC 3987, `uri` is RFC 3986, and `idn-email` is RFC 6531.
    - `specVersion` is `"1.7"`.
-   - It follows two rules of the standard that the schema cannot express: every `bom-ref` is unique, and every `dependencies[].ref` and `dependsOn` entry points to an existing `bom-ref`.
+   - It follows two rules of the standard that the schema cannot express: every `bom-ref` is unique, every `dependencies[].ref` and `dependsOn` entry points to an existing `bom-ref`, and each `bom-ref` has at most one entry in `dependencies` (two entries for the same component make the dependency relationship depend on their order, so the author is asked to merge them).
 3. **CISA 2026 data fields**: the 17 data fields of the *2026 Minimum Elements for a Software Bill of Materials* ([PDF](https://www.ic3.gov/CSA/2026/260729.pdf)). The component-level fields are checked for every component, including `metadata.component` (the product the BOM describes) and nested components. Then the two scores (0 to 100) and the "Compliant" badge are computed. Stage 3 reports field states only: nothing outside the 17 elements is reported.
 
 A file that fails stage 1 or 2 gets no data-field results and no scores. Its result explains the problem in plain words:
 
 - **Stage 1**: empty files, CycloneDX XML, other XML or HTML, UTF-16 text, PDFs, ZIP archives and images are recognised and named. For a JSON syntax error, bomcheck's own scanner (`packages/checker/src/jsonscan.ts`, which agrees with `JSON.parse` on 30,000 fuzzed files) gives the line, the column, the line itself with a marker, and the likely cause: a trailing comma, a missing comma or colon, a comment, single quotes, an unquoted name, `NaN`, `True`, a leading zero, a line break inside a string, an unclosed string, a cut-off file, or text after the end.
-- **Stage 2**: the schema errors with line numbers, plus explanations for an SPDX document, a missing `specVersion`, a `specVersion` written as a number, and older CycloneDX versions.
+- **Stage 2**: the schema errors with line numbers, plus explanations for an SPDX document, a missing `specVersion`, a `specVersion` written as a number, older CycloneDX versions, and lifecycle entries in the wrong form (a value that is not a CycloneDX phase in `phase`, both `phase` and `name`, or a `description` next to `phase`); the lifecycle explanation repeats the author's value, so that `WITHHELD` or a custom phase name is not turned into NOASSERTION.
 
 There are no online lookups. Every check uses only the file itself.
 
@@ -71,7 +71,7 @@ Each result also records the **form** in which a value was given (for example `p
 | Component Producer | `manufacturer.name`, or `authors[].name`, or the deprecated `author`. `supplier` alone does **not** count: CycloneDX defines the supplier as the entity that supplied the component, possibly a distributor, while CISA defines the producer as the entity that created it. |
 | Component Name | `name` |
 | Component Version | `version` (`versionRange` is invalid; `latest` and similar are placeholders) |
-| Component Identifiers | any of `purl`, `cpe` (2.2 or 2.3), `swid`, `omniborId`, `swhid`, a commit hash (40 or 64 hex digits) in `pedigree.commits[].uid` (CISA lists commit hashes), the CycloneDX device properties `cdx:device:sku`, `cdx:device:serialNumber`, `cdx:device:gs1:*` (from the official CycloneDX property taxonomy). The syntax of each PURL, CPE, OmniBOR id and SWHID is checked. CISA also mentions UUIDs and organization-specific identifiers; CycloneDX has no field for them, so they cannot be recognised without a convention of bomcheck's own. |
+| Component Identifiers | any of `purl`, `cpe` (2.2 or 2.3), `swid`, `omniborId`, `swhid`, a commit hash (40 or 64 hex digits) in `pedigree.commits[].uid` (CISA lists commit hashes), the CycloneDX device properties `cdx:device:sku`, `cdx:device:serialNumber`, `cdx:device:gs1:*` (from the official CycloneDX property taxonomy). The syntax of each PURL, CPE, OmniBOR id and SWHID is checked. `NOASSERTION`, `UNKNOWN` or `WITHHELD` in any of these fields, including a SWID `tagId`, declares the identifier unknown or withheld. CISA also mentions UUIDs and organization-specific identifiers; CycloneDX has no field for them, so they cannot be recognised without a convention of bomcheck's own. |
 | Component Hash Value / Algorithm | `hashes[]`: the digest must be hexadecimal with the right length for its algorithm and not a fabricated pattern. The algorithm must be NIST-approved (SHA-256/384/512, SHA3-256/384/512). One approved hash is enough. |
 | Component License | `licenses[]`: an SPDX `expression`, an SPDX `id`, or a `name` with a `url` or `text`. A bare `name` is invalid unless it is an SPDX id. `NOASSERTION` means declared unknown; `NONE` means not applicable. |
 | Component Dependency Relationship | CISA defines this element as the relationship between two components. It passes when the component's `bom-ref` has an entry in `dependencies[]` (an empty `dependsOn` states "no dependencies") or appears in another component's `dependsOn`. A component with no entry that is covered by an incomplete `compositions[].dependencies` aggregate counts as declared unknown. A component with no `bom-ref`, or in no relationship at all, is missing. |
@@ -102,7 +102,7 @@ The verifier is tested against the JSF reference test vectors (`packages/checker
 
 ## Scores and badge
 
-- **CISA compliance**: for each of the 17 elements, the share of items (components, or the document) in a passing state (asserted or declared unknown). The score is the mean of these shares × 100.
+- **CISA compliance**: for each of the 17 elements, the share of items (components, or the document) in a passing state (asserted, declared unknown or declared withheld). The score is the mean of these shares × 100.
 - **Information completeness**: the same, but only *asserted* counts.
 - **Compliant**: shown only when the file passes stages 1 and 2, lists at least one component, and every element passes for every item.
 - Scores are rounded down to one decimal, so 100 means that nothing is missing.

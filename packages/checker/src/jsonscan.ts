@@ -23,7 +23,9 @@ export function lineColumn(text: string, pos: number): { line: number; column: n
   let line = 1;
   let start = 0;
   for (let i = 0; i < pos && i < text.length; i++) {
-    if (text.charCodeAt(i) === 10) {
+    const c = text.charCodeAt(i);
+    // LF, CRLF and a lone CR each end one line.
+    if (c === 10 || (c === 13 && text.charCodeAt(i + 1) !== 10)) {
       line++;
       start = i + 1;
     }
@@ -33,9 +35,9 @@ export function lineColumn(text: string, pos: number): { line: number; column: n
 
 /** The line containing an offset, shortened around the column when very long. */
 export function excerptAt(text: string, pos: number, width = 100): { excerpt: string; caret: number } {
-  const start = text.lastIndexOf('\n', pos - 1) + 1;
-  let end = text.indexOf('\n', pos);
-  if (end < 0) end = text.length;
+  const start = Math.max(text.lastIndexOf('\n', pos - 1), text.lastIndexOf('\r', pos - 1)) + 1;
+  const ends = [text.indexOf('\n', pos), text.indexOf('\r', pos)].filter((x) => x >= 0);
+  let end = ends.length ? Math.min(...ends) : text.length;
   let line = text.slice(start, end).replace(/\r$/, '');
   let caret = pos - start;
   if (line.length > width) {

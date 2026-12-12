@@ -1,6 +1,7 @@
 // Plain-language explanations for files that are not a CycloneDX 1.7 JSON object.
 import type { Diagnostic } from './types.js';
 import { excerptAt, lineColumn, scanJson } from './jsonscan.js';
+import { sentinelOf } from './text.js';
 
 /** Recognise files that are not JSON text at all (before trying to parse them). */
 export function describeNonJson(text: string): Diagnostic | undefined {
@@ -94,14 +95,28 @@ export function describeNotCycloneDx(obj: Record<string, unknown>): Diagnostic[]
       const o = lc as Record<string, unknown>;
       const path = `metadata.lifecycles[${i}]`;
       if (o.phase !== undefined && o.name !== undefined) {
-        out.push({ severity: 'error', code: 'lifecycle', message: `${path} has both "phase" and "name".`, hint: 'Each lifecycle entry has either "phase" (one of the CycloneDX phases) or "name" (any other phase, or NOASSERTION), not both.', path });
+        out.push({
+          severity: 'error',
+          code: 'lifecycle',
+          message: `${path} has both "phase" and "name".`,
+          hint: `Each lifecycle entry has either "phase" (one of the seven CycloneDX phases) or "name" (any other phase, NOASSERTION or WITHHELD), not both. Keep the one that is true: { "phase": ${JSON.stringify(o.phase)} } or { "name": ${JSON.stringify(o.name)} }.`,
+          path,
+        });
       } else if (o.phase !== undefined && !(typeof o.phase === 'string' && PHASES.includes(o.phase))) {
         out.push({
           severity: 'error',
           code: 'lifecycle',
           message: `${path}.phase is ${JSON.stringify(o.phase)}, which is not a CycloneDX phase.`,
-          hint: `"phase" accepts only ${PHASES.join(', ')}. For any other phase, or to declare the phase unknown, write "name" instead of "phase": { "name": "NOASSERTION" }.`,
+          hint: `"phase" accepts only ${PHASES.join(', ')}. ${lifecycleSuggestion(o.phase, PHASES)}`,
           path: `${path}.phase`,
+        });
+      } else if (o.phase !== undefined && o.description !== undefined) {
+        out.push({
+          severity: 'error',
+          code: 'lifecycle',
+          message: `${path} has "description" next to "phase".`,
+          hint: `A "description" is allowed only in an entry with "name". Remove "description" and keep { "phase": ${JSON.stringify(o.phase)} }, or, if you meant a phase of your own, write { "name": "…", "description": "…" }.`,
+          path,
         });
       }
     });
@@ -124,4 +139,18 @@ export function describeNotCycloneDx(obj: Record<string, unknown>): Diagnostic[]
     });
   }
   return out;
+}
+
+/** What to write instead of an invalid "phase", repeating the author's own value. */
+function lifecycleSuggestion(phase: unknown, phases: string[]): string {
+  if (typeof phase !== 'string' || phase.trim() === '') {
+    return 'For any other phase write "name" instead of "phase", for example { "name": "before build" }; to declare it unknown, { "name": "NOASSERTION" }.';
+  }
+  const lower = phase.trim().toLowerCase();
+  const near = phases.find((x) => x === lower || x.replace('-', ' ') === lower || x.replace('-', '') === lower);
+  if (near) return `Write it exactly as CycloneDX does: { "phase": "${near}" }.`;
+  const s = sentinelOf(phase);
+  if (s === 'WITHHELD') return 'To state that you know the phase but choose not to disclose it, write "name" instead of "phase": { "name": "WITHHELD" }.';
+  if (s) return 'To declare the phase unknown, write "name" instead of "phase": { "name": "NOASSERTION" }.';
+  return `For a phase of your own, write "name" instead of "phase": { "name": ${JSON.stringify(phase)} }; or use one of the seven phases if one fits.`;
 }

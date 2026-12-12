@@ -2,6 +2,8 @@
 
 This report covers rules version `cisa2026-cdx1.7-r3`, tested on 11 December 2026.
 
+> **Changed in r8.** Two `dependencies` entries for the same `bom-ref` now stop the check at stage 2 (previously the first one silently decided). The example suite has 133 frames (new: S14, S15, C20W). `NOASSERTION`, `UNKNOWN` or `WITHHELD` as a SWID `tagId` is now declared unknown or withheld, as in the other identifier fields (previously it counted as an identifier). Explanations only: lifecycle entries in the wrong form, the licence advice for unknown licences, line numbers for files with CR line endings. The app records the build (commit and build time) in every check, the log and the ZIP.
+>
 > **Changed in r7.** New state *declared withheld* for the text `WITHHELD` (a bomcheck convention for CISA's withheld information); it counts for compliance, not completeness. The example suite has 130 frames.
 >
 > **Changed in r6.** An empty `hashes` list declares the hash unknown (CISA p. 13). Stage 1 and 2 problems are explained in plain words by a JSON scanner that agrees with `JSON.parse` on 30,000 fuzzed files. Signing happens after stages 1–2, never changes a value, and keeps line numbers in the selected file. The example suite has 129 frames.

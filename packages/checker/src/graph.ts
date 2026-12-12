@@ -77,9 +77,10 @@ export function buildGraph(bom: Record<string, unknown>, refPaths: Map<string, s
     });
     if (entries.has(ref)) {
       diagnostics.push({
-        severity: 'warning',
+        severity: 'error',
         code: 'dependency-duplicate-entry',
-        message: `${path} repeats the entry for "${ref}" already given at ${entries.get(ref)!.path}.`,
+        message: `${path} is a second entry for "${ref}", which already has one at ${entries.get(ref)!.path}.`,
+        hint: `Each component has at most one entry in "dependencies". Merge the two into one entry for "${ref}", keeping in "dependsOn" only the components it really needs.`,
         path,
       });
       return;

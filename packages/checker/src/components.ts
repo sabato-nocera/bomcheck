@@ -146,6 +146,7 @@ function identifiers(c: Record<string, unknown>, path: string): Built {
     const p = `${path}.swid`;
     const tagId = asString(asObject(c.swid)?.tagId);
     if (!tagId || isBlank(tagId)) items.push(invalid(label, p, c.swid, 'SWID tag without a tagId', 'swid'));
+    else if (sentinelOf(tagId)) items.push(sentinelResult(label, `${p}.tagId`, sentinelOf(tagId)!, tagId));
     else items.push(result('asserted', 'swid', p, [], tagId));
   }
 

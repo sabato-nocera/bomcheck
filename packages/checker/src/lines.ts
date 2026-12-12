@@ -44,12 +44,13 @@ export function lineIndex(text: string, wanted: Iterable<string>): Map<string, n
 
   while (i < n) {
     const ch = text.charCodeAt(i);
-    if (ch === 10) {
+    if (ch === 10 || ch === 13) {
+      // LF, CRLF and a lone CR each end one line.
       line++;
-      i++;
+      i += ch === 13 && text.charCodeAt(i + 1) === 10 ? 2 : 1;
       continue;
     }
-    if (ch === 32 || ch === 9 || ch === 13 || ch === 58 /* : */) {
+    if (ch === 32 || ch === 9 || ch === 58 /* : */) {
       i++;
       continue;
     }

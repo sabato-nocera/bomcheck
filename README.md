@@ -11,7 +11,7 @@ Everything runs in the student's browser. There is no server, no account and not
 
 The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md), and how bomcheck was tested in [docs/test-report.md](docs/test-report.md).
 
-The [examples](examples) folder holds 130 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
+The [examples](examples) folder holds 133 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
 
 ## What students get
 
@@ -34,7 +34,7 @@ Students keep the ZIP and hand it in themselves.
 
 The browser keeps a log in its own storage (IndexedDB) for this site. It records:
 
-- **Every check**: time, file name, size, SHA-256 of the BOM as checked, the student's note, both scores, the badge, the field states per element and per component type, the signing key's fingerprint, and the rules version. When bomcheck signed the file, the entry also has the original file name and SHA-256.
+- **Every check**: time, file name, size, SHA-256 of the BOM as checked, the student's note, both scores, the badge, the field states per element and per component type, the signing key's fingerprint, the rules version, and the build (commit and build time) that ran the check. When bomcheck signed the file, the entry also has the original file name and SHA-256.
 - **The BOM versions**: each distinct BOM is stored once (compressed), keyed by its SHA-256, which links it to its check entries.
 - **The signing key**: created on first use; its fingerprint and public key are logged (`signing_key_created`). The private key cannot be read out of the browser.
 - **Interaction events**:
@@ -62,7 +62,7 @@ The `deploy-app` workflow builds the page and publishes it on GitHub Pages on ev
 
 ```sh
 npm install          # also downloads the CycloneDX 1.7 schemas and verifies their checksums
-npm test             # checker tests, including the 130 example BOMs in examples/
+npm test             # checker tests, including the 133 example BOMs in examples/
 npm -w packages/checker run examples -- ../../examples   # regenerate examples/ after changing the frames or the rules
 npm run build        # the web page, in app/dist
 npm -w app run dev   # local dev server
