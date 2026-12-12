@@ -102,3 +102,32 @@ describe('unknown hashes and line numbers', () => {
     expect(lib.line).toBeGreaterThan(1);
   });
 });
+
+describe('declared withheld', () => {
+  it('reads WITHHELD as an explicit statement, separate from unknown', async () => {
+    const b = JSON.parse(JSON.stringify(BASE));
+    const lib = b.components.find((c: any) => c.name === 'mbedtls');
+    lib.version = 'withheld';
+    lib.licenses = [{ license: { name: 'WITHHELD' } }];
+    lib.purl = 'WITHHELD';
+    const r = await checkBom(JSON.stringify(b), { now: NOW });
+    const c = r.components.find((x) => x.name === 'mbedtls')!;
+    expect(c.fields.version.state).toBe('declared-withheld');
+    expect(c.fields.version.form).toBe('sentinel:WITHHELD');
+    expect(c.fields.version.messages![0]).toMatch(/declared withheld/);
+    expect(c.fields.license.state).toBe('declared-withheld');
+    expect(c.fields.identifiers.state).toBe('declared-withheld');
+    const v = r.elements.find((e) => e.id === 'version')!;
+    expect(v.pass).toBe(v.total); // counts for compliance
+    expect(v.asserted).toBe(v.total - 1); // but not for completeness
+    expect(v.states['declared-withheld']).toBe(1);
+  });
+
+  it('prefers a given value over a withheld one, and a withheld one over nothing', async () => {
+    const b = JSON.parse(JSON.stringify(BASE));
+    const lib = b.components.find((c: any) => c.name === 'mbedtls');
+    lib.licenses = [{ license: { name: 'WITHHELD' } }, { license: { id: 'Apache-2.0' } }];
+    const r = await checkBom(JSON.stringify(b), { now: NOW });
+    expect(r.components.find((x) => x.name === 'mbedtls')!.fields.license.state).toBe('asserted');
+  });
+});

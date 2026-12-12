@@ -1275,6 +1275,23 @@
     "matches": "yes"
   },
   {
+    "id": "C07",
+    "file": "4-component/C07-withheld.cdx.json",
+    "category": "Component Producer",
+    "choice": "WITHHELD",
+    "description": "Manufacturer name \"WITHHELD\": known but purposefully not disclosed (bomcheck convention)",
+    "expected_stage": "3 (data fields checked)",
+    "expected_fields": "producer@mbedtls=declared-withheld [sentinel:WITHHELD]",
+    "expected_diagnostics": "",
+    "expected_compliant": true,
+    "bomcheck_stage": "3 (data fields checked)",
+    "bomcheck_schema_errors": 0,
+    "bomcheck_compliance": 100,
+    "bomcheck_completeness": 99,
+    "bomcheck_compliant": true,
+    "matches": "yes"
+  },
+  {
     "id": "C08",
     "file": "4-component/C08-empty.cdx.json",
     "category": "Component Name",

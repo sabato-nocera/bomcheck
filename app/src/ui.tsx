@@ -5,6 +5,7 @@ import { track } from './track';
 export const STATE_INFO: Record<FieldState, { symbol: string; label: string; tone: 'good' | 'warning' | 'neutral' | 'serious' | 'critical' }> = {
   'asserted': { symbol: '✓', label: 'asserted', tone: 'good' },
   'declared-unknown': { symbol: '?', label: 'declared unknown', tone: 'warning' },
+  'declared-withheld': { symbol: 'W', label: 'declared withheld', tone: 'warning' },
   'declared-not-applicable': { symbol: 'N/A', label: 'declared not applicable', tone: 'neutral' },
   'placeholder': { symbol: 'P', label: 'placeholder', tone: 'serious' },
   'invalid': { symbol: '✗', label: 'invalid', tone: 'serious' },
@@ -26,6 +27,7 @@ export function StatePill({ state, long = false }: { state: FieldState; long?: b
 export const STATE_MEANING: Record<FieldState, string> = {
   'asserted': 'a usable value is given. Satisfies CISA.',
   'declared-unknown': 'the value is explicitly declared unknown: NOASSERTION or UNKNOWN as the value, an empty hashes list ("hashes": []) for hashes, or an unknown or incomplete compositions aggregate for dependencies. CISA asks authors to say when information is unknown, so this satisfies CISA compliance, but not information completeness.',
+  'declared-withheld': 'the value is known to the author but purposefully not disclosed, written as WITHHELD. CISA asks authors to state this separately from unknown information, so it satisfies CISA compliance, but not information completeness; CISA notes that readers may consider a BOM incomplete if essential data is withheld. WITHHELD is a bomcheck convention: CycloneDX has no standard value for it.',
   'declared-not-applicable': 'the value is declared not applicable with NONE. CISA has no such option, so it does not satisfy CISA.',
   'placeholder': 'a filler value is given instead of data (e.g. TBD, N/A, latest, an all-zero digest). Does not satisfy CISA.',
   'invalid': 'a value is given but is not acceptable (e.g. a malformed PURL or CPE, a non-SPDX licence without URL or text, a hash algorithm not approved by NIST, a signature that cannot be verified). Does not satisfy CISA.',

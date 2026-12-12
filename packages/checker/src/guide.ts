@@ -24,7 +24,7 @@ export interface ElementGuide {
   links: { label: string; url: string }[];
 }
 
-const SENTINEL = 'Write NOASSERTION (or UNKNOWN) as the value; CISA counts an explicitly unknown value as satisfied.';
+const SENTINEL = 'Write NOASSERTION (or UNKNOWN) as the value; CISA counts an explicitly unknown value as satisfied. If you know the value but choose not to disclose it, write WITHHELD instead (a bomcheck convention: CycloneDX has no standard value for it).';
 
 export const GUIDE: Record<ElementId, ElementGuide> = {
   // ------------------------------------------------------------------ document level
@@ -102,7 +102,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
     accepts: [
       'At least one entry in metadata.lifecycles: a phase (design, pre-build, build, post-build, operations, discovery, decommission) or a named custom phase.',
     ],
-    unknown: 'Write a custom lifecycle whose name is NOASSERTION: { "name": "NOASSERTION" }.',
+    unknown: 'Write a custom lifecycle whose name is NOASSERTION: { "name": "NOASSERTION" } (or WITHHELD, if you choose not to disclose it).',
     where: ['metadata.lifecycles[].phase', 'metadata.lifecycles[].name'],
     example: '"metadata": {\n  "lifecycles": [{ "phase": "build" }]\n}',
     links: [{ label: 'CycloneDX: metadata.lifecycles', url: `${CDX}metadata_lifecycles` }],
@@ -271,7 +271,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
       'An SPDX identifier in licenses[].license.id (e.g. "MIT") or an SPDX expression in licenses[].expression (e.g. "Apache-2.0 OR GPL-2.0-or-later").',
       'A licence without an SPDX identifier: its name together with a url (or the licence text). A bare name such as "MIT License" says neither, so it is invalid.',
     ],
-    unknown: 'Write NOASSERTION as the licence id, name or expression.',
+    unknown: 'Write NOASSERTION as the licence id, name or expression; or WITHHELD if you know the licence but choose not to disclose it (a bomcheck convention).',
     where: ['components[].licenses[].license.id', 'components[].licenses[].expression', 'components[].licenses[].license.name + url'],
     example: '"licenses": [{ "license": { "id": "MIT" } }]',
     links: [

@@ -179,14 +179,19 @@ function statusOf(result: CheckResult, id: ElementId): Status {
     const f = result.document![id];
     const ok = !fails(f);
     const text = f.state === 'asserted' ? f.value ?? 'given' : f.state.replace(/-/g, ' ');
-    return { ok, tone: ok ? (f.state === 'asserted' ? 'tone-good' : 'tone-warning') : 'tone-critical', symbol: ok ? (f.state === 'asserted' ? '✓' : '?') : '✗', text };
+    const sym = f.state === 'asserted' ? '✓' : f.state === 'declared-withheld' ? 'W' : '?';
+    return { ok, tone: ok ? (f.state === 'asserted' ? 'tone-good' : 'tone-warning') : 'tone-critical', symbol: ok ? sym : '✗', text };
   }
   const n = result.components.length;
   if (n === 0) return { ok: false, tone: 'tone-critical', symbol: '✗', text: 'no components listed' };
   const bad = result.components.filter((c) => fails(c.fields[id])).length;
   const unknown = result.components.filter((c) => c.fields[id].state === 'declared-unknown').length;
+  const withheld = result.components.filter((c) => c.fields[id].state === 'declared-withheld').length;
   if (bad > 0) return { ok: false, tone: 'tone-critical', symbol: '✗', text: `${bad} of ${n} component${n === 1 ? '' : 's'} not satisfied` };
-  if (unknown > 0) return { ok: true, tone: 'tone-warning', symbol: '?', text: `all ${n} satisfied, ${unknown} declared unknown` };
+  if (unknown + withheld > 0) {
+    const parts = [unknown ? `${unknown} declared unknown` : '', withheld ? `${withheld} declared withheld` : ''].filter(Boolean).join(', ');
+    return { ok: true, tone: 'tone-warning', symbol: '?', text: `all ${n} satisfied, ${parts}` };
+  }
   return { ok: true, tone: 'tone-good', symbol: '✓', text: `all ${n} given` };
 }
 
@@ -235,7 +240,7 @@ function Found({ result, id }: { result: CheckResult; id: ElementId }) {
     );
   }
   const failing = result.components.filter((c) => fails(c.fields[id as ComponentElementId]));
-  const unknown = result.components.filter((c) => c.fields[id as ComponentElementId].state === 'declared-unknown');
+  const unknown = result.components.filter((c) => ['declared-unknown', 'declared-withheld'].includes(c.fields[id as ComponentElementId].state));
   const list = failing.length ? failing : unknown;
   const shown = all ? list : list.slice(0, AFFECTED_SHOWN);
   if (result.components.length === 0) return <p className="small">The BOM lists no components. Add the product in metadata.component and its parts in components.</p>;
@@ -243,7 +248,10 @@ function Found({ result, id }: { result: CheckResult; id: ElementId }) {
     <div className="found">
       {failing.length === 0 && (
         <p className="small">
-          Every component satisfies this element{unknown.length ? `; ${unknown.length} declare it unknown (they count for compliance, not for completeness):` : '.'}
+          Every component satisfies this element
+          {unknown.length
+            ? `; ${unknown.length} ${unknown.length === 1 ? 'declares' : 'declare'} it unknown or withheld (this counts for compliance, not for completeness):`
+            : '.'}
         </p>
       )}
       {list.length > 0 && (

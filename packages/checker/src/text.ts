@@ -27,15 +27,17 @@ const PLACEHOLDERS = new Set([
 /** Extra placeholders that only make sense for versions. */
 const VERSION_PLACEHOLDERS = new Set(['latest', '*', 'any', 'x', 'x.x', 'x.x.x', 'x.y.z', 'version']);
 
-export type Sentinel = 'NOASSERTION' | 'UNKNOWN' | 'NONE';
+export type Sentinel = 'NOASSERTION' | 'UNKNOWN' | 'WITHHELD' | 'NONE';
 
 /**
  * Explicit sentinels SPDX and CycloneDX producers write to assert that a value is unknown
- * (NOASSERTION, UNKNOWN) or that none exists (NONE).
+ * (NOASSERTION, UNKNOWN) or that none exists (NONE). WITHHELD is bomcheck's convention for
+ * information known to the author but purposefully withheld, which CISA 2026 asks authors to
+ * distinguish from unknown information; CycloneDX has no standard value for it.
  */
 export function sentinelOf(value: string): Sentinel | undefined {
   const v = value.trim().toUpperCase();
-  if (v === 'NOASSERTION' || v === 'UNKNOWN' || v === 'NONE') return v;
+  if (v === 'NOASSERTION' || v === 'UNKNOWN' || v === 'WITHHELD' || v === 'NONE') return v;
   return undefined;
 }
 

@@ -74,6 +74,7 @@ C03,4-component/C03-supplier-only.cdx.json,Component Producer,supplier only,"Onl
 C04,4-component/C04-missing.cdx.json,Component Producer,missing,No producer at all,3 (data fields checked),producer@mbedtls=missing,,false,3 (data fields checked),0,99,99,false,yes
 C05,4-component/C05-placeholder.cdx.json,Component Producer,placeholder,"Manufacturer name ""N/A""",3 (data fields checked),producer@mbedtls=placeholder,,false,3 (data fields checked),0,99,99,false,yes
 C06,4-component/C06-noassertion.cdx.json,Component Producer,NOASSERTION,"Manufacturer name ""NOASSERTION""",3 (data fields checked),producer@mbedtls=declared-unknown,,true,3 (data fields checked),0,100,99,true,yes
+C07,4-component/C07-withheld.cdx.json,Component Producer,WITHHELD,"Manufacturer name ""WITHHELD"": known but purposefully not disclosed (bomcheck convention)",3 (data fields checked),producer@mbedtls=declared-withheld [sentinel:WITHHELD],,true,3 (data fields checked),0,100,99,true,yes
 C08,4-component/C08-empty.cdx.json,Component Name,empty,"Name """"",3 (data fields checked),name@(no name)=empty,,false,3 (data fields checked),0,99,99,false,yes
 C09,4-component/C09-missing.cdx.json,Component Version,missing,No version,3 (data fields checked),version@mbedtls=missing,,false,3 (data fields checked),0,99,99,false,yes
 C10,4-component/C10-empty.cdx.json,Component Version,empty,"Version """"",3 (data fields checked),version@mbedtls=empty,,false,3 (data fields checked),0,99,99,false,yes

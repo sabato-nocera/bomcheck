@@ -1,6 +1,6 @@
 # bomcheck example BOMs
 
-This folder contains 129 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
+This folder contains 130 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
 
 `catalog.csv` (also `catalog.json`) lists every file with its expected outcome and the outcome bomcheck actually produced. The `matches` column says whether the two agree.
 
@@ -53,7 +53,7 @@ All other choices are tested by changing exactly one choice of R00.
 
 | CISA element | Choices |
 |---|---|
-| Component Producer | `manufacturer` (normal) · `authors` · deprecated `author` · supplier only · missing · placeholder · NOASSERTION |
+| Component Producer | `manufacturer` (normal) · `authors` · deprecated `author` · supplier only · missing · placeholder · NOASSERTION · WITHHELD (C07, bomcheck convention) |
 | Component Name | present (normal) · empty |
 | Component Version | semantic version (normal) · non-semantic · missing · empty · placeholder · NOASSERTION · only a versionRange |
 | Component Identifiers | PURL (normal) · invalid PURL · CPE 2.3 · CPE 2.2 · malformed CPE · SWID · OmniBOR · SWHID · device property `cdx:device:sku` · missing · PURL version different from the component version (not checked) |

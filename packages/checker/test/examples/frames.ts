@@ -289,6 +289,7 @@ export const frames: Frame[] = [
   f('C04', '4-component', 'Component Producer', 'missing', 'No producer at all', { mutate: (b) => void delete comp(b, LIB).manufacturer, expect: { fields: [lib('producer', 'missing')] } }),
   f('C05', '4-component', 'Component Producer', 'placeholder', 'Manufacturer name "N/A"', { mutate: (b) => void (comp(b, LIB).manufacturer = { name: 'N/A' }), expect: { fields: [lib('producer', 'placeholder')] } }),
   f('C06', '4-component', 'Component Producer', 'NOASSERTION', 'Manufacturer name "NOASSERTION"', { mutate: (b) => void (comp(b, LIB).manufacturer = { name: 'NOASSERTION' }), expect: { fields: [lib('producer', 'declared-unknown')] } }),
+  f('C07', '4-component', 'Component Producer', 'WITHHELD', 'Manufacturer name "WITHHELD": known but purposefully not disclosed (bomcheck convention)', { mutate: (b) => void (comp(b, LIB).manufacturer = { name: 'WITHHELD' }), expect: { fields: [lib('producer', 'declared-withheld', 'sentinel:WITHHELD')], compliant: true } }),
   f('C08', '4-component', 'Component Name', 'empty', 'Name ""', { mutate: (b) => void (comp(b, LIB).name = ''), expect: { fields: [{ where: '', element: 'name', state: 'empty' }] } }),
   f('C09', '4-component', 'Component Version', 'missing', 'No version', { mutate: (b) => void delete comp(b, LIB).version, expect: { fields: [lib('version', 'missing')] } }),
   f('C10', '4-component', 'Component Version', 'empty', 'Version ""', { mutate: (b) => void (comp(b, LIB).version = ''), expect: { fields: [lib('version', 'empty')] } }),

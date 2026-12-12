@@ -46,8 +46,8 @@ export function textState(
 }
 
 export function sentinelResult(label: string, path: string, sentinel: string, value: unknown): Built {
-  const state: FieldState = sentinel === 'NONE' ? 'declared-not-applicable' : 'declared-unknown';
-  const what = state === 'declared-unknown' ? 'unknown' : 'not applicable';
+  const state: FieldState = sentinel === 'NONE' ? 'declared-not-applicable' : sentinel === 'WITHHELD' ? 'declared-withheld' : 'declared-unknown';
+  const what = state === 'declared-unknown' ? 'unknown' : state === 'declared-withheld' ? 'withheld' : 'not applicable';
   return result(state, `sentinel:${sentinel}`, path, [`${label}: declared ${what} by the value ${sentinel} at ${path}.`], value);
 }
 
@@ -55,11 +55,12 @@ export function sentinelResult(label: string, path: string, sentinel: string, va
 const RANK: Record<FieldState, number> = {
   'asserted': 0,
   'declared-unknown': 1,
-  'declared-not-applicable': 2,
-  'invalid': 3,
-  'placeholder': 4,
-  'empty': 5,
-  'missing': 6,
+  'declared-withheld': 2,
+  'declared-not-applicable': 3,
+  'invalid': 4,
+  'placeholder': 5,
+  'empty': 6,
+  'missing': 7,
 };
 
 export function best(results: Built[]): Built | undefined {

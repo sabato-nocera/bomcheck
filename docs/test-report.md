@@ -2,6 +2,8 @@
 
 This report covers rules version `cisa2026-cdx1.7-r3`, tested on 11 December 2026.
 
+> **Changed in r7.** New state *declared withheld* for the text `WITHHELD` (a bomcheck convention for CISA's withheld information); it counts for compliance, not completeness. The example suite has 130 frames.
+>
 > **Changed in r6.** An empty `hashes` list declares the hash unknown (CISA p. 13). Stage 1 and 2 problems are explained in plain words by a JSON scanner that agrees with `JSON.parse` on 30,000 fuzzed files. Signing happens after stages 1–2, never changes a value, and keeps line numbers in the selected file. The example suite has 129 frames.
 >
 > **Changed in r5.** The SBOM Author Signature is now scored and verified cryptographically (JSF + JCS, Web Crypto); the verifier passes the 64 JSF reference vectors and the JCS reference vectors (`packages/checker/test/signature.test.ts`), and a signature made in the browser was verified independently with Python's `rfc8785` and `cryptography`. Stage 3 no longer reports findings outside the 17 elements (unreachable components, duplicates, missing target, no compositions). Commit hashes in `pedigree.commits[].uid` count as identifiers. The example suite has 125 frames, all signed with Ed25519 unless the frame is about the signature.

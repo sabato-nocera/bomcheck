@@ -1,10 +1,11 @@
 // Result types for bomcheck.
 // A "field" is one CISA 2026 data field, either at document level or for one component.
 
-/** The seven states a CISA data field can be in. */
+/** The eight states a CISA data field can be in. */
 export type FieldState =
   | 'asserted' // a value that passes the format checks
   | 'declared-unknown' // the author states the value is unknown to them
+  | 'declared-withheld' // the author states the value is known but purposefully withheld
   | 'declared-not-applicable' // the author states the field does not apply (not a CISA 2026 option)
   | 'placeholder' // a value that declares nothing, e.g. "TBD", "N/A", an example.com address
   | 'invalid' // a value that is present but malformed or not acceptable
@@ -14,6 +15,7 @@ export type FieldState =
 export const FIELD_STATES: FieldState[] = [
   'asserted',
   'declared-unknown',
+  'declared-withheld',
   'declared-not-applicable',
   'placeholder',
   'invalid',
@@ -21,8 +23,11 @@ export const FIELD_STATES: FieldState[] = [
   'missing',
 ];
 
-/** States that satisfy a CISA 2026 element (CISA allows information explicitly declared unknown). */
-export const PASSING_STATES: ReadonlySet<FieldState> = new Set<FieldState>(['asserted', 'declared-unknown']);
+/**
+ * States that satisfy a CISA 2026 element. CISA asks authors to state explicitly whether
+ * information is unknown or withheld, so both explicit statements count for compliance.
+ */
+export const PASSING_STATES: ReadonlySet<FieldState> = new Set<FieldState>(['asserted', 'declared-unknown', 'declared-withheld']);
 
 export type Severity = 'error' | 'warning' | 'info';
 

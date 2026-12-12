@@ -1,4 +1,4 @@
-# bomcheck rules (`cisa2026-cdx1.7-r6`)
+# bomcheck rules (`cisa2026-cdx1.7-r7`)
 
 bomcheck adds no conventions of its own. It reads only what CycloneDX 1.7 defines, plus the explicit-unknown values `NOASSERTION`, `UNKNOWN` and `NONE` used across SBOM tools (from SPDX). It judges them against the CISA 2026 text.
 
@@ -22,12 +22,13 @@ For each element, the page shows a "Why and how" panel: the CISA definition and 
 
 ## Field states
 
-Every field of every component (and of the document) gets exactly one of seven states:
+Every field of every component (and of the document) gets exactly one of eight states:
 
 | State | Meaning | Counts for compliance | Counts for completeness |
 |---|---|---|---|
 | asserted | a usable value is given | yes | yes |
-| declared unknown | explicitly declared unknown with `NOASSERTION` or `UNKNOWN` as the value; for dependencies, an incomplete or unknown `compositions` aggregate | yes | no |
+| declared unknown | explicitly declared unknown with `NOASSERTION` or `UNKNOWN` as the value; for hashes, an empty `hashes` list; for dependencies, an incomplete or unknown `compositions` aggregate | yes | no |
+| declared withheld | known but purposefully withheld, written `WITHHELD` (bomcheck convention, see below) | yes | no |
 | declared not applicable | explicitly declared not applicable with `NONE` as the value | no | no |
 | placeholder | a filler value such as `TBD`, `N/A`, `unknown-version`, `latest`, an all-zero digest | no | no |
 | invalid | present but wrong (bad PURL/CPE, bad SPDX expression, non-NIST hash algorithm, bad timestamp, `versionRange` instead of `version`) | no | no |
@@ -45,7 +46,9 @@ How to declare a value unknown in CycloneDX 1.7:
 | Dependency relationship | a `compositions` entry whose aggregate is not `complete` (e.g. `unknown`) listing the component under `dependencies` |
 | Timestamp, SBOM version, data format name/version, signature | cannot be unknown: the SBOM author produces them |
 
-Elsewhere, an empty list stays *empty* (fails). "Withheld" information (also mentioned by CISA) is not supported.
+Elsewhere, an empty list stays *empty* (fails).
+
+**Withheld information.** CISA asks authors to "separate information that is known but purposefully withheld from that which is unknown", and notes that "organizations may consider an SBOM incomplete if the SBOM author withholds essential component data" (p. 13–14). CycloneDX has no standard value for this, so bomcheck adopts one convention: the text `WITHHELD` (any letter case), wherever `NOASSERTION` is accepted. It gives the state *declared withheld*, which counts for CISA compliance but not for information completeness, exactly like *declared unknown*, and is counted and shown separately so that readers can judge it. It is not available for hashes or dependencies. `NOASSERTION` remains the standard way to say that a value is not provided.
 
 Each result also records the **form** in which a value was given (for example `purl`, `cpe`, `cdx:device:sku`, `spdx-id`, `expression`, `name+url`, `sentinel:NOASSERTION`, `supplier-only`). This allows analyses of *how* students fill each field, not only *whether* they do.
 
