@@ -32,6 +32,13 @@ export interface Diagnostic {
   message: string;
   path?: string;
   line?: number;
+  column?: number;
+  /** The text of the line, for showing where the problem is. */
+  excerpt?: string;
+  /** Position of the problem within excerpt (0-based). */
+  caret?: number;
+  /** What to do about it. */
+  hint?: string;
 }
 
 export interface FieldResult {
@@ -185,4 +192,9 @@ export interface CheckOptions {
   lineNumbers?: boolean;
   /** Size of the input in bytes, if known (avoids re-encoding large texts). */
   bytes?: number;
+  /**
+   * Text to take line numbers from, when it differs only in layout from the input (e.g. the
+   * file the student selected, before bomcheck signed and re-wrote it).
+   */
+  linesFrom?: string;
 }

@@ -11,17 +11,16 @@ Everything runs in the student's browser. There is no server, no account and not
 
 The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md), and how bomcheck was tested in [docs/test-report.md](docs/test-report.md).
 
-The [examples](examples) folder holds 125 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
+The [examples](examples) folder holds 129 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
 
 ## What students get
 
-- **The result**:
-  - both scores (CISA compliance and information completeness) and the Compliant badge
-  - a "To fix" list: every CISA element that is not satisfied, with the components concerned and what was found
-  - for every element, a "Why and how" panel: the CISA 2026 text, what bomcheck accepts, where the value goes in CycloneDX 1.7 JSON, and an example
-  - the schema errors with line numbers
-  - the state of every CISA field for the document and for every component
-- **Signing**: a checkbox signs the BOM with the browser's own key before checking (SBOM Author Signature; see [docs/rules.md](docs/rules.md)). The signed file can be verified in any browser.
+- **The result**: the badge, both scores (CISA compliance and information completeness), how many of the 17 elements are satisfied, and the three stages. Below it, three tabs:
+  - **CISA elements**: the 17 elements as a checklist (document, then every component). Opening one shows what was found (the components concerned, with line numbers in the student's file), how to fix it (what is accepted, how to say "unknown", where it goes in CycloneDX JSON, an example) and the CISA text.
+  - **Components**: the table of components, showing those with problems first, plus totals per element.
+  - **Your checks**: the history.
+  - A file that fails stage 1 or 2 gets a plain-language explanation instead, with the line, the column and the likely cause.
+- **Signing**, on by default: the BOM is signed with the browser's own key after it passes stages 1 and 2 (SBOM Author Signature; see [docs/rules.md](docs/rules.md)). The signed file can be verified in any browser.
 - **A ZIP, downloaded automatically after every check** (and again on request), containing:
   - the BOM exactly as checked
   - `result.json`: the full result they saw
@@ -63,7 +62,7 @@ The `deploy-app` workflow builds the page and publishes it on GitHub Pages on ev
 
 ```sh
 npm install          # also downloads the CycloneDX 1.7 schemas and verifies their checksums
-npm test             # checker tests, including the 125 example BOMs in examples/
+npm test             # checker tests, including the 129 example BOMs in examples/
 npm -w packages/checker run examples -- ../../examples   # regenerate examples/ after changing the frames or the rules
 npm run build        # the web page, in app/dist
 npm -w app run dev   # local dev server

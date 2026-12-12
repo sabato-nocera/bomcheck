@@ -9,6 +9,7 @@ import { buildSummaries } from './scores.js';
 import { lineIndex } from './lines.js';
 import { asObject, asString, pathToPointer } from './text.js';
 import { REQUIRED_SPEC_VERSION } from './meta.js';
+import { describeNonJson, describeNotCycloneDx, describeParseError } from './input.js';
 
 export * from './types.js';
 export { diffResults, componentKey } from './diff.js';
@@ -19,6 +20,8 @@ export { COMPONENT_LABELS, categoryOf } from './components.js';
 export { warmUpSchema } from './schema.js';
 export { canonicalize, signBom, generateSigningKey, keyFingerprint, shortFingerprint, verifyBomSignature, APPROVED_ALGORITHMS } from './signature.js';
 export type { SigningKey } from './signature.js';
+export { scanJson, exactNumber } from './jsonscan.js';
+export type { ScanResult, JsonProblem } from './jsonscan.js';
 export { summarizeForStorage } from './summary.js';
 export type { StoredSummary } from './summary.js';
 
@@ -27,19 +30,6 @@ export { BOMCHECK_VERSION, RULES_VERSION };
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
-}
-
-function parseErrorLine(text: string, message: string): number | undefined {
-  const lc = /line (\d+) column (\d+)/i.exec(message);
-  if (lc) return Number(lc[1]);
-  const pos = /position (\d+)/i.exec(message);
-  if (pos) {
-    const at = Number(pos[1]);
-    let line = 1;
-    for (let i = 0; i < at && i < text.length; i++) if (text.charCodeAt(i) === 10) line++;
-    return line;
-  }
-  return undefined;
 }
 
 function emptyResult(bytes: number, sha256: string | undefined, now: Date, stoppedAt: 'json' | 'standard'): CheckResult {
@@ -96,14 +86,19 @@ export async function checkBom(input: string | unknown, options: CheckOptions = 
 
   // Stage 1: JSON.
   if (text !== undefined) {
+    const notJson = describeNonJson(text);
+    if (notJson) {
+      const r = emptyResult(bytes, options.sha256, now, 'json');
+      r.diagnostics.push(notJson);
+      return r;
+    }
     try {
       bom = JSON.parse(text);
     } catch (e) {
       const r = emptyResult(bytes, options.sha256, now, 'json');
       const message = e instanceof Error ? e.message : String(e);
       r.input.parseError = message;
-      const line = parseErrorLine(text, message);
-      r.diagnostics.push({ severity: 'error', code: 'json-parse', message: `The file is not valid JSON: ${message}`, line });
+      r.diagnostics.push(describeParseError(text, message));
       return r;
     }
   }
@@ -111,7 +106,12 @@ export async function checkBom(input: string | unknown, options: CheckOptions = 
   if (!obj) {
     const r = emptyResult(bytes, options.sha256, now, 'json');
     r.input.parsed = true;
-    r.diagnostics.push({ severity: 'error', code: 'not-an-object', message: 'The JSON document is not an object, so it cannot be a CycloneDX BOM.' });
+    r.diagnostics.push({
+      severity: 'error',
+      code: 'not-an-object',
+      message: `The file is valid JSON, but its top level is ${Array.isArray(bom) ? 'a list ([ … ])' : bom === null ? 'null' : `a ${typeof bom}`}, not an object ({ … }).`,
+      hint: 'A CycloneDX BOM is one object that starts with { "bomFormat": "CycloneDX", "specVersion": "1.7", … }.',
+    });
     return r;
   }
 
@@ -131,17 +131,10 @@ export async function checkBom(input: string | unknown, options: CheckOptions = 
     const r = emptyResult(bytes, options.sha256, now, 'standard');
     r.input = { bytes, sha256: options.sha256, parsed: true, bomFormat: asString(obj.bomFormat), specVersion };
     r.schema = { valid: schema.valid, errorCount: schema.errorCount, errors: schema.errors, truncated: schema.truncated };
-    if (specVersion !== REQUIRED_SPEC_VERSION) {
-      r.diagnostics.push({
-        severity: 'error',
-        code: 'spec-version',
-        message: specVersion === undefined ? 'specVersion is missing; bomcheck checks CycloneDX 1.7.' : `specVersion is ${JSON.stringify(obj.specVersion)}; bomcheck checks CycloneDX 1.7 only.`,
-        path: 'specVersion',
-      });
-    }
+    r.diagnostics.push(...describeNotCycloneDx(obj));
     r.diagnostics.push(...standardProblems);
     r.stats = { components: raws.length, targetPresent: raws.some((x) => x.path === 'metadata.component'), nestedComponents: 0 };
-    if (text !== undefined && options.lineNumbers !== false) addLineNumbers(text, r);
+    if (text !== undefined && options.lineNumbers !== false) addLineNumbers(options.linesFrom ?? text, r);
     return r;
   }
 
@@ -174,7 +167,7 @@ export async function checkBom(input: string | unknown, options: CheckOptions = 
     },
   };
 
-  if (text !== undefined && options.lineNumbers !== false) addLineNumbers(text, result);
+  if (text !== undefined && options.lineNumbers !== false) addLineNumbers(options.linesFrom ?? text, result);
 
   // Keep results small: asserted fields need no path, and empty message lists are dropped.
   const compact = (f: FieldResult) => {

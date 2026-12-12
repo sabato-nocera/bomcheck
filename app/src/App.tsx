@@ -1,30 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import JSZip from 'jszip';
 import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult, type StoredSummary } from '@bomcheck/checker/meta';
 import { MAX_BYTES, checkInWorker } from './check';
-import {
-  allEntries,
-  allVersions,
-  append,
-  exportLog,
-  loadSigningKey,
-  logStatus,
-  saveVersion,
-  sha256Hex,
-  versionBytes,
-  type LogEntry,
-} from './log';
-import { ResultView } from './ResultView';
+import { allEntries, allVersions, append, exportLog, loadSigningKey, logStatus, saveVersion, sha256Hex, versionBytes, type LogEntry } from './log';
+import { ComponentsTab, ElementsTab, ResultSummary, StoppedView } from './ResultView';
 import { History } from './History';
 import { Notice, Spinner, downloadBlob, formatBytes, formatTime } from './ui';
 import { startTracking, track } from './track';
-import { prepareSigning, shortFp, signText } from './signing';
+import { prepareSigning, shortFp } from './signing';
 
-type Step = 'idle' | 'reading' | 'signing' | 'checking' | 'saving' | 'zipping';
+type Step = 'idle' | 'reading' | 'checking' | 'saving' | 'zipping';
 const STEP_LABEL: Record<Step, string> = {
   idle: '',
   reading: 'Reading the file…',
-  signing: 'Signing…',
   checking: 'Checking…',
   saving: 'Saving to the log…',
   zipping: 'Preparing the ZIP…',
@@ -42,6 +30,8 @@ export interface CheckDetail {
   originalSha256?: string;
   /** Fingerprint of this browser's key, when bomcheck signed the BOM. */
   signedWith?: string;
+  /** Why the BOM was not signed, when signing was on. */
+  notSigned?: string[];
   note: string;
   ms: number;
   version: string;
@@ -57,21 +47,7 @@ interface Current {
   zipName?: string;
 }
 
-const SIGN_PREF = 'bomcheck-sign';
-const readPref = () => {
-  try {
-    return localStorage.getItem(SIGN_PREF) === '1';
-  } catch {
-    return false;
-  }
-};
-const writePref = (on: boolean) => {
-  try {
-    localStorage.setItem(SIGN_PREF, on ? '1' : '0');
-  } catch {
-    /* storage unavailable: the choice is not remembered */
-  }
-};
+type Tab = 'elements' | 'components' | 'history';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 function stamp(iso: string): string {
@@ -97,15 +73,16 @@ export function App() {
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
   const [note, setNote] = useState('');
-  const [sign, setSign] = useState(readPref);
+  const [sign, setSign] = useState(true);
   const [keyFp, setKeyFp] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('idle');
   const [error, setError] = useState('');
-  const [warning, setWarning] = useState('');
   const [current, setCurrent] = useState<Current | null>(null);
   const [status, setStatus] = useState<{ startedAt?: string; checks: number; persistent: boolean } | null>(null);
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [dragging, setDragging] = useState(false);
+  const [formOpen, setFormOpen] = useState(true);
+  const [tab, setTab] = useState<Tab>('elements');
   const busy = step !== 'idle';
   const resultRef = useRef<HTMLDivElement>(null);
 
@@ -126,7 +103,10 @@ export function App() {
   const pick = (f: File | null, how: string) => {
     setFile(f);
     setError('');
-    if (f) track('file_selected', { file: f.name, bytes: f.size, type: f.type, how });
+    if (f) {
+      setFormOpen(true);
+      track('file_selected', { file: f.name, bytes: f.size, type: f.type, how });
+    }
   };
 
   const buildZip = async (c: Current): Promise<string> => {
@@ -153,7 +133,6 @@ export function App() {
   const runCheck = async () => {
     if (!file || !note.trim()) return;
     setError('');
-    setWarning('');
     if (file.size > MAX_BYTES) {
       setError(`The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BYTES)}.`);
       track('check_refused', { file: file.name, bytes: file.size, reason: 'too-large' });
@@ -161,31 +140,21 @@ export function App() {
     }
     try {
       setStep('reading');
-      let bytes = new Uint8Array(await file.arrayBuffer());
-      let name = file.name;
-      const originalSha256 = await sha256Hex(bytes);
-      let signedWith: string | undefined;
-      if (sign) {
-        setStep('signing');
-        const key = await prepareSigning();
-        setKeyFp(key.fingerprint);
-        const signed = await signText(new TextDecoder('utf-8').decode(bytes), key);
-        if (signed.ok) {
-          bytes = new TextEncoder().encode(signed.text);
-          name = `${file.name.replace(/\.json$/i, '')}.signed.json`;
-          signedWith = key.fingerprint;
-        } else {
-          setWarning(`Not signed: ${signed.reason} The file was checked as it is.`);
-        }
-      }
-      const sha256 = signedWith ? await sha256Hex(bytes) : originalSha256;
+      const original = new Uint8Array(await file.arrayBuffer());
+      const originalSha256 = await sha256Hex(original);
+      const key = sign ? await prepareSigning() : undefined;
+      if (key) setKeyFp(key.fingerprint);
       setStep('checking');
-      const out = await checkInWorker(bytes, sha256);
+      const out = await checkInWorker({ bytes: original, sha256: originalSha256, sign: key ? { privateKey: key.privateKey, publicJwk: key.publicJwk } : undefined });
       setStep('saving');
+      const bytes = out.signed?.bytes ?? original;
+      const sha256 = out.signed?.sha256 ?? originalSha256;
+      const name = out.signed ? `${file.name.replace(/\.json$/i, '')}.signed.json` : file.name;
       await saveVersion(sha256, name, bytes);
       const detail: CheckDetail = {
         file: name,
-        ...(signedWith ? { originalFile: file.name, originalSha256, signedWith } : {}),
+        ...(out.signed ? { originalFile: file.name, originalSha256, signedWith: key!.fingerprint } : {}),
+        ...(out.notSigned ? { notSigned: out.notSigned } : {}),
         bytes: bytes.length,
         sha256,
         note: note.trim(),
@@ -200,6 +169,9 @@ export function App() {
       setNote('');
       setFile(null);
       setInputKey((k) => k + 1);
+      setFormOpen(false);
+      setSign(true);
+      setTab('elements');
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
       setStep('zipping');
       try {
@@ -232,8 +204,112 @@ export function App() {
     }
   };
 
+  const downloadVersion = async (sha256: string, fallbackName: string) => {
+    const v = await versionBytes(sha256);
+    if (!v) return false;
+    downloadBlob(v.name || fallbackName, new Blob([v.bytes as BlobPart], { type: 'application/json' }));
+    track('version_downloaded', { sha256 });
+    return true;
+  };
+
   const detail = current?.entry.detail as CheckDetail | undefined;
-  const firstCheck = status !== null && status.checks === 0;
+  const checks = entries.filter((e) => e.kind === 'check').length;
+  const dropHandlers = {
+    onDragOver: (e: DragEvent) => {
+      e.preventDefault();
+      if (!busy) setDragging(true);
+    },
+    onDragLeave: () => setDragging(false),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setDragging(false);
+      if (!busy && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0], 'drop');
+    },
+  };
+
+  const form = (
+    <section className="card" aria-labelledby="check-title">
+      <div className="row">
+        <h2 id="check-title" className="grow">
+          {current ? 'Check a new version' : 'Check a BOM'}
+        </h2>
+        {current && (
+          <button className="link" onClick={() => setFormOpen(false)} disabled={busy}>
+            Close
+          </button>
+        )}
+      </div>
+      {status && !status.persistent && <Notice kind="error">This browser does not keep the log after the page is closed. Keep the ZIP that downloads after each check.</Notice>}
+
+      <div className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`} {...dropHandlers}>
+        <label htmlFor="bom-file" className="dropzone-label">
+          {file ? (
+            <>
+              <strong>{file.name}</strong> <span className="muted">({formatBytes(file.size)})</span>
+              <span className="muted small"> · choose another file or drop it here</span>
+            </>
+          ) : (
+            <>
+              <strong>Drop your BOM here</strong> <span className="muted">or click to choose a file</span>
+              <span className="muted small dropzone-hint">CycloneDX 1.7 JSON, up to 100 MB</span>
+            </>
+          )}
+        </label>
+        <input
+          key={inputKey}
+          id="bom-file"
+          className="visually-hidden"
+          type="file"
+          accept=".json,application/json"
+          disabled={busy}
+          onChange={(e) => pick(e.target.files?.[0] ?? null, 'picker')}
+        />
+      </div>
+
+      <label htmlFor="note">What did you change since your previous check?</label>
+      <p className="hint" id="note-hint">
+        One sentence, required. If this is your first check, just say so.
+        {checks === 0 && status && ' (This browser has no checks yet.)'}
+      </p>
+      <textarea id="note" aria-describedby="note-hint" maxLength={500} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+
+      <div className="sign-option">
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={sign}
+            disabled={busy}
+            onChange={(e) => {
+              setSign(e.target.checked);
+              track('sign_option_changed', { on: e.target.checked });
+            }}
+          />
+          Sign this BOM with this browser&rsquo;s key before checking
+        </label>
+        <p className="hint">
+          Adds the <strong>SBOM Author Signature</strong> (ES256, public key included, verifiable on any computer). Your file is checked first and signed only if it is valid
+          CycloneDX 1.7; any earlier signature is replaced. Hand in the signed file from the ZIP, and sign again after every edit.
+          {keyFp ? (
+            <>
+              {' '}
+              This browser&rsquo;s key: <span className="mono">{shortFp(keyFp)}</span>.
+            </>
+          ) : (
+            ' A key is created for this browser the first time you sign.'
+          )}
+        </p>
+      </div>
+
+      <div className="actions">
+        <button className="primary" disabled={busy || !file || !note.trim()} onClick={() => void runCheck()}>
+          Check{sign ? ' and sign' : ''}
+        </button>
+        {!busy && file && !note.trim() && <span className="muted small">Write the sentence above to enable the check.</span>}
+        {busy && <Spinner label={STEP_LABEL[step]} />}
+      </div>
+      {error && <Notice kind="error">{error}</Notice>}
+    </section>
+  );
 
   return (
     <>
@@ -242,140 +318,98 @@ export function App() {
         <span className="muted small topbar-sub">CycloneDX 1.7 and the CISA 2026 Minimum Elements</span>
       </header>
       <main>
-        <section className="card" aria-labelledby="check-title">
-          <h2 id="check-title">Check a BOM</h2>
-          {status && !status.persistent && (
-            <Notice kind="error">This browser does not keep the log after the page is closed. Keep the ZIP that downloads after each check.</Notice>
-          )}
-
-          <div
-            className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (!busy) setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              if (!busy && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0], 'drop');
-            }}
-          >
-            <label htmlFor="bom-file" className="dropzone-label">
-              {file ? (
-                <>
-                  <strong>{file.name}</strong> <span className="muted">({formatBytes(file.size)})</span>
-                  <span className="muted small"> · choose another file or drop it here</span>
-                </>
-              ) : (
-                <>
-                  <strong>Drop your BOM here</strong> <span className="muted">or click to choose a file</span>
-                  <span className="muted small dropzone-hint">CycloneDX 1.7 JSON, up to 100 MB</span>
-                </>
-              )}
-            </label>
-            <input
-              key={inputKey}
-              id="bom-file"
-              className="visually-hidden"
-              type="file"
-              accept=".json,application/json"
-              disabled={busy}
-              onChange={(e) => pick(e.target.files?.[0] ?? null, 'picker')}
-            />
-          </div>
-
-          <label htmlFor="note">What did you change since your previous check?</label>
-          <p className="hint" id="note-hint">
-            One sentence, required. If this is your first check, just say so.
-            {firstCheck && ' (This browser has no checks yet.)'}
-          </p>
-          <textarea id="note" aria-describedby="note-hint" maxLength={500} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
-
-          <div className="sign-option">
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={sign}
-                disabled={busy}
-                onChange={(e) => {
-                  setSign(e.target.checked);
-                  writePref(e.target.checked);
-                  track('sign_option_changed', { on: e.target.checked });
-                }}
-              />
-              Sign this BOM with this browser&rsquo;s key before checking
-            </label>
-            <p className="hint">
-              Adds the <strong>SBOM Author Signature</strong>: bomcheck signs the file (ES256) and puts the public key inside it, so anyone can verify it on
-              any computer. Sign last: any later edit breaks the signature. The signed file is the one saved in the ZIP; hand in that one.
-              {keyFp ? (
-                <>
-                  {' '}
-                  This browser&rsquo;s key: <span className="mono">{shortFp(keyFp)}</span>.
-                </>
-              ) : (
-                ' A key is created for this browser the first time you sign.'
-              )}
-            </p>
-          </div>
-
-          <div className="actions">
-            <button className="primary" disabled={busy || !file || !note.trim()} onClick={() => void runCheck()}>
-              Check{sign ? ' and sign' : ''}
+        {!current || formOpen ? (
+          form
+        ) : (
+          <div className={`newcheck${dragging ? ' dragging' : ''}`} {...dropHandlers}>
+            <button className="primary" onClick={() => setFormOpen(true)}>
+              Check a new version
             </button>
-            {!busy && file && !note.trim() && <span className="muted small">Write the sentence above to enable the check.</span>}
+            <span className="muted small">or drop a file here</span>
             {busy && <Spinner label={STEP_LABEL[step]} />}
+            {error && <Notice kind="error">{error}</Notice>}
           </div>
-          {warning && <Notice kind="info">{warning}</Notice>}
-          {error && <Notice kind="error">{error}</Notice>}
-        </section>
+        )}
 
         {current && detail && (
           <div ref={resultRef} className="result-anchor">
             <section className="card">
               <div className="row">
                 <div className="grow">
-                  <h2>This check</h2>
-                  <p className="small">
-                    <strong>{current.fileName}</strong> · {formatTime(current.entry.at)} · {formatBytes(current.bytes.length)}
+                  <h2>
+                    Result <span className="muted small">· {formatTime(current.entry.at)}</span>
+                  </h2>
+                  <p className="small break">
+                    <strong>{current.fileName}</strong> · {formatBytes(current.bytes.length)} · <span className="muted">change:</span> {detail.note}
                   </p>
-                  <p className="small">
-                    <span className="muted">Change:</span> {detail.note}
-                  </p>
-                  <p className="small muted mono break">sha256 {detail.sha256}</p>
-                  {detail.signedWith && <p className="small muted">Signed in this browser with key {shortFp(detail.signedWith)}.</p>}
                 </div>
                 <div className="zip-box">
                   <button disabled={busy} onClick={() => void downloadAgain()}>
                     Download ZIP again
                   </button>
-                  <p className="small muted">
-                    {current.zipName ? (
-                      <>
-                        Downloaded <span className="mono break">{current.zipName}</span>: the BOM as checked, result, log and every earlier version.
-                      </>
-                    ) : (
-                      'The ZIP holds the BOM as checked, the result, the log and every earlier version.'
-                    )}
-                  </p>
+                  <p className="small muted break">{current.zipName ? `Downloaded ${current.zipName}` : 'BOM, result, log and every earlier version.'}</p>
                 </div>
               </div>
+              {detail.signedWith && <p className="small signed-note">✓ Signed in this browser with key {shortFp(detail.signedWith)}.</p>}
+              {detail.notSigned && (
+                <Notice kind="info">
+                  <strong>Not signed.</strong> {detail.notSigned[0]}
+                  {detail.notSigned.length > 1 && (
+                    <ul className="small">
+                      {detail.notSigned.slice(1).map((m, i) => (
+                        <li key={i}>{m}</li>
+                      ))}
+                    </ul>
+                  )}
+                </Notice>
+              )}
+              <ResultSummary result={current.result} />
+              <details className="small muted">
+                <summary>File details</summary>
+                <p className="mono break">sha256 {detail.sha256}</p>
+                {detail.originalSha256 && (
+                  <p className="mono break">
+                    selected file {detail.originalFile}: sha256 {detail.originalSha256}
+                  </p>
+                )}
+                <p>rules {current.result.tool.rules}</p>
+              </details>
             </section>
-            <ResultView result={current.result} checkSeq={current.entry.seq} />
+
+            {current.result.stoppedAt || !current.result.document ? (
+              <StoppedView result={current.result} />
+            ) : (
+              <section className="card tabs-card">
+                <div className="tabs" role="tablist">
+                  {(
+                    [
+                      ['elements', 'CISA elements'],
+                      ['components', `Components (${current.result.components.length})`],
+                      ['history', `Your checks (${checks})`],
+                    ] as [Tab, string][]
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      role="tab"
+                      aria-selected={tab === id}
+                      onClick={() => {
+                        setTab(id);
+                        track('tab_opened', { tab: id });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {tab === 'elements' && <ElementsTab result={current.result} checkSeq={current.entry.seq} />}
+                {tab === 'components' && <ComponentsTab result={current.result} checkSeq={current.entry.seq} />}
+                {tab === 'history' && <History entries={entries} onDownload={downloadVersion} bare />}
+              </section>
+            )}
           </div>
         )}
 
-        <History
-          entries={entries}
-          onDownload={async (sha256, fallbackName) => {
-            const v = await versionBytes(sha256);
-            if (!v) return false;
-            downloadBlob(v.name || fallbackName, new Blob([v.bytes as BlobPart], { type: 'application/json' }));
-            track('version_downloaded', { sha256 });
-            return true;
-          }}
-        />
+        {(!current || current.result.stoppedAt || !current.result.document) && <History entries={entries} onDownload={downloadVersion} />}
       </main>
     </>
   );

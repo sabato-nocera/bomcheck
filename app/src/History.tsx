@@ -15,7 +15,7 @@ function outcome(d: CheckDetail): { text: string; tone: string } {
 }
 
 /** Every check made in this browser, newest first, with the BOM of each one. */
-export function History({ entries, onDownload }: { entries: LogEntry[]; onDownload: (sha256: string, name: string) => Promise<boolean> }) {
+export function History({ entries, onDownload, bare = false }: { entries: LogEntry[]; onDownload: (sha256: string, name: string) => Promise<boolean>; bare?: boolean }) {
   const [all, setAll] = useState(false);
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const checks = entries.filter((e) => e.kind === 'check').reverse();
@@ -23,8 +23,10 @@ export function History({ entries, onDownload }: { entries: LogEntry[]; onDownlo
   const shown = all ? checks : checks.slice(0, FIRST);
 
   return (
-    <section className="card" aria-labelledby="history-title">
-      <h2 id="history-title">Your checks in this browser</h2>
+    <section className={bare ? '' : 'card'} aria-labelledby="history-title">
+      <h2 id="history-title" className={bare ? 'visually-hidden' : ''}>
+        Your checks in this browser
+      </h2>
       <p className="small muted">
         Newest first. Scores are CISA compliance / information completeness. Each row&rsquo;s BOM can be downloaded again; the ZIP contains all of them.
       </p>

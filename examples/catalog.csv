@@ -1,23 +1,25 @@
 ﻿id,file,category,choice,description,expected_stage,expected_fields,expected_diagnostics,expected_compliant,bomcheck_stage,bomcheck_schema_errors,bomcheck_compliance,bomcheck_completeness,bomcheck_compliant,matches
 R00,0-reference/R00-all-normal-choices.cdx.json,Reference,all normal choices,"Base frame: firmware of an embedded product, every CISA field asserted",3 (data fields checked),,,true,3 (data fields checked),0,100,100,true,yes
 R01,0-reference/R01-values-declared-unknown.cdx.json,Reference,values declared unknown,"Some values declared unknown with NOASSERTION (compliant, not complete)",3 (data fields checked),license@home-temperature-2025=declared-unknown; version@setpoint-predictor=declared-unknown,,true,3 (data fields checked),0,100,97,true,yes
-F01,1-file/F01-empty-file.cdx.json,Parsing,empty file,Zero-byte file,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F02,1-file/F02-truncated-json.cdx.json,Parsing,truncated JSON,File cut in the middle of the components array,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F03,1-file/F03-trailing-comma.cdx.json,Parsing,trailing comma,A comma after the last dependency,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F04,1-file/F04-comments.cdx.json,Parsing,comments,JSON with // comments (JSONC),stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F05,1-file/F05-single-quotes.cdx.json,Parsing,single quotes,Strings in single quotes,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F06,1-file/F06-nan-literal.cdx.json,Parsing,NaN literal,A NaN number literal,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
+F01,1-file/F01-empty-file.cdx.json,Parsing,empty file,Zero-byte file,stops at 1 (JSON),,empty-file,false,stops at 1 (JSON),0,,,false,yes
+F02,1-file/F02-truncated-json.cdx.json,Parsing,truncated JSON,File cut in the middle of the components array,stops at 1 (JSON),,json-parse,false,stops at 1 (JSON),0,,,false,yes
+F03,1-file/F03-trailing-comma.cdx.json,Parsing,trailing comma,A comma after the last dependency,stops at 1 (JSON),,json-parse,false,stops at 1 (JSON),0,,,false,yes
+F04,1-file/F04-comments.cdx.json,Parsing,comments,JSON with // comments (JSONC),stops at 1 (JSON),,json-parse,false,stops at 1 (JSON),0,,,false,yes
+F05,1-file/F05-single-quotes.cdx.json,Parsing,single quotes,Strings in single quotes,stops at 1 (JSON),,json-parse,false,stops at 1 (JSON),0,,,false,yes
+F06,1-file/F06-nan-literal.cdx.json,Parsing,NaN literal,A NaN number literal,stops at 1 (JSON),,json-parse,false,stops at 1 (JSON),0,,,false,yes
 F07,1-file/F07-top-level-array.cdx.json,Parsing,top-level array,Valid JSON whose top level is an array,stops at 1 (JSON),,not-an-object,false,stops at 1 (JSON),0,,,false,yes
 F08,1-file/F08-byte-order-mark.cdx.json,Parsing,byte order mark,Valid BOM preceded by a UTF-8 byte order mark (ignored),3 (data fields checked),,,true,3 (data fields checked),0,100,100,true,yes
 F09,1-file/F09-duplicate-keys.cdx.json,Parsing,duplicate keys,"""version"" appears twice; JSON parsers keep the last one, so the duplicate goes unnoticed",3 (data fields checked),,,true,3 (data fields checked),0,100,100,true,yes
-F10,1-file/F10-cyclonedx-xml.cdx.xml,Format,CycloneDX XML,A CycloneDX 1.7 XML document instead of JSON,stops at 1 (JSON),,,false,stops at 1 (JSON),0,,,false,yes
-F11,1-file/F11-spdx-json.spdx.json,Format,SPDX JSON,An SPDX 2.3 JSON document,stops at 2 (CycloneDX 1.7),,spec-version,false,stops at 2 (CycloneDX 1.7),9,,,false,yes
+F10,1-file/F10-cyclonedx-xml.cdx.xml,Format,CycloneDX XML,A CycloneDX 1.7 XML document instead of JSON,stops at 1 (JSON),,xml,false,stops at 1 (JSON),0,,,false,yes
+F11,1-file/F11-spdx-json.spdx.json,Format,SPDX JSON,An SPDX 2.3 JSON document,stops at 2 (CycloneDX 1.7),,spdx,false,stops at 2 (CycloneDX 1.7),9,,,false,yes
 F12,1-file/F12-bomformat-lowercase.cdx.json,Format,bomFormat lowercase,"bomFormat ""cyclonedx""",stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
 F13,1-file/F13-bomformat-missing.cdx.json,Format,bomFormat missing,No bomFormat,stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
 F14,1-file/F14-1-6.cdx.json,Spec version,1.6,"specVersion ""1.6"" (otherwise identical)",stops at 2 (CycloneDX 1.7),,spec-version,false,stops at 2 (CycloneDX 1.7),0,,,false,yes
 F15,1-file/F15-1-5.cdx.json,Spec version,1.5,"specVersion ""1.5""",stops at 2 (CycloneDX 1.7),,spec-version,false,stops at 2 (CycloneDX 1.7),0,,,false,yes
 F16,1-file/F16-missing.cdx.json,Spec version,missing,No specVersion,stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
-F17,1-file/F17-number.cdx.json,Spec version,number,specVersion written as the number 1.7,stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
+F17,1-file/F17-number.cdx.json,Spec version,number,specVersion written as the number 1.7,stops at 2 (CycloneDX 1.7),,spec-version,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
+F19,1-file/F19-utf-16.cdx.json,Encoding,UTF-16,The reference BOM saved as UTF-16 (e.g. by PowerShell redirection),stops at 1 (JSON),,utf-16,false,stops at 1 (JSON),0,,,false,yes
+F20,1-file/F20-image.cdx.json,Format,image,A PNG image renamed to .json,stops at 1 (JSON),,binary,false,stops at 1 (JSON),0,,,false,yes
 F18,1-file/F18-1-7-0.cdx.json,Spec version,"""1.7.0""","specVersion ""1.7.0""",stops at 2 (CycloneDX 1.7),,spec-version,false,stops at 2 (CycloneDX 1.7),0,,,false,yes
 S01,2-schema/S01-unknown-property.cdx.json,Schema,unknown property,"Unknown top-level property ""notes""",stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
 S02,2-schema/S02-invalid-enum.cdx.json,Schema,invalid enum,"Component type ""hardware"" (not a CycloneDX type)",stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
@@ -98,6 +100,7 @@ C31,4-component/C31-wrong-length.cdx.json,Component Hash,wrong length,SHA-256 wi
 C32,4-component/C32-all-zeros.cdx.json,Component Hash,all zeros,SHA-256 made of zeros (placeholder),3 (data fields checked),hashValue@mbedtls=placeholder,,false,3 (data fields checked),0,98,98,false,yes
 C33,4-component/C33-not-hexadecimal.cdx.json,Component Hash,not hexadecimal,Digest with non-hexadecimal characters,stops at 2 (CycloneDX 1.7),,,false,stops at 2 (CycloneDX 1.7),1,,,false,yes
 C34,4-component/C34-missing.cdx.json,Component Hash,missing,No hashes,3 (data fields checked),hashValue@mbedtls=missing; hashAlgorithm@mbedtls=missing,,false,3 (data fields checked),0,98,98,false,yes
+C35,4-component/C35-declared-unknown.cdx.json,Component Hash,declared unknown,hashes: [] (the CycloneDX way to state that the hash is unknown),3 (data fields checked),hashValue@mbedtls=declared-unknown [empty-list]; hashAlgorithm@mbedtls=declared-unknown [empty-list],,true,3 (data fields checked),0,100,98,true,yes
 C36,4-component/C36-spdx-id.cdx.json,Component License,SPDX id,"licence id ""Apache-2.0""",3 (data fields checked),license@mbedtls=asserted [spdx-id],,true,3 (data fields checked),0,100,100,true,yes
 C37,4-component/C37-name-and-url.cdx.json,Component License,name and URL,Custom licence name with a URL,3 (data fields checked),license@mbedtls=asserted [name+url],,true,3 (data fields checked),0,100,100,true,yes
 C38,4-component/C38-name-only.cdx.json,Component License,name only,Custom licence name without URL or text,3 (data fields checked),license@mbedtls=invalid [name-only],,false,3 (data fields checked),0,99,99,false,yes
@@ -121,6 +124,7 @@ T06,5-types/T06-type-missing.cdx.json,Type,type missing,"A component without ""t
 T07,5-types/T07-cryptographic-asset.cdx.json,Type,cryptographic-asset,A cryptographic asset (TLS cipher suite) as a component,3 (data fields checked),,,true,3 (data fields checked),0,100,99.1,true,yes
 X01,6-scenarios/X01-generator-output.cdx.json,Scenario,generator output,"Typical generator output: suppliers instead of producers, no lifecycles, missing hashes and identifiers",3 (data fields checked),sbomAuthor@document=missing; generationContext@document=missing; producer@mbedtls=missing [supplier-only]; hashValue@FreeRTOS-Kernel=missing; identifiers@home-temperature-2025=missing,,false,3 (data fields checked),0,77.4,77.4,false,yes
 X02,6-scenarios/X02-hardware-only.cdx.json,Scenario,hardware only,"A hardware-only BOM (board, MCU, sensor): hardware has no hash, so it is not compliant",3 (data fields checked),hashValue@ESP32-S3=missing; license@ESP32-S3=declared-unknown; identifiers@thermostat-board=asserted,,false,3 (data fields checked),0,88.2,82.3,false,yes
+X06,6-scenarios/X06-hardware-hashes-unknown.cdx.json,Scenario,"hardware, hashes unknown","The hardware-only BOM of X02 with hashes declared unknown (hashes: []) on every device: compliant, not complete",3 (data fields checked),hashValue@ESP32-S3=declared-unknown [empty-list]; hashAlgorithm@thermostat-board=declared-unknown,,true,3 (data fields checked),0,100,82.3,true,yes
 X03,6-scenarios/X03-hardware-licence-none.cdx.json,Scenario,hardware licence NONE,An MCU whose licence is declared not applicable with NONE,3 (data fields checked),license@ESP32-S3=declared-not-applicable,,false,3 (data fields checked),0,97.4,97.4,false,yes
 X04,6-scenarios/X04-ai-without-identifiers.cdx.json,Scenario,AI without identifiers,Model and dataset with no identifiers,3 (data fields checked),identifiers@setpoint-predictor=missing; identifiers@home-temperature-2025=missing,,false,3 (data fields checked),0,98,98,false,yes
 X05,6-scenarios/X05-large-bom.cdx.json,Scenario,large BOM,"Base frame plus 3,000 generated libraries (performance)",3 (data fields checked),,,true,3 (data fields checked),0,100,100,true,yes

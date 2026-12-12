@@ -1,6 +1,6 @@
 # bomcheck example BOMs
 
-This folder contains 125 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
+This folder contains 129 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
 
 `catalog.csv` (also `catalog.json`) lists every file with its expected outcome and the outcome bomcheck actually produced. The `matches` column says whether the two agree.
 
@@ -27,7 +27,7 @@ All other choices are tested by changing exactly one choice of R00.
 
 | Category | Choices |
 |---|---|
-| Parsing | valid JSON object (normal) · empty file [error] · truncated [error] · trailing comma [error] · comments [error] · single quotes [error] · NaN literal [error] · top-level array [error] · UTF-8 byte order mark [single] · duplicate keys [single] |
+| Parsing | valid JSON object (normal) · UTF-16 [error] (F19) · image renamed to .json [error] (F20) · empty file [error] · truncated [error] · trailing comma [error] · comments [error] · single quotes [error] · NaN literal [error] · top-level array [error] · UTF-8 byte order mark [single] · duplicate keys [single] |
 | Format | CycloneDX JSON (normal) · CycloneDX XML [error] · SPDX JSON [error] · bomFormat in lower case [error] · bomFormat missing [error] |
 | Spec version | "1.7" (normal) · "1.6" [error] · "1.5" [error] · missing [error] · the number 1.7 [error] · "1.7.0" [error] |
 
@@ -57,7 +57,7 @@ All other choices are tested by changing exactly one choice of R00.
 | Component Name | present (normal) · empty |
 | Component Version | semantic version (normal) · non-semantic · missing · empty · placeholder · NOASSERTION · only a versionRange |
 | Component Identifiers | PURL (normal) · invalid PURL · CPE 2.3 · CPE 2.2 · malformed CPE · SWID · OmniBOR · SWHID · device property `cdx:device:sku` · missing · PURL version different from the component version (not checked) |
-| Component Hash | SHA-256 (normal) · SHA-512 · SHA3-256 · MD5 only · SHA-1 + SHA-256 · BLAKE3 only · wrong length · all zeros · not hexadecimal [error] · missing |
+| Component Hash | SHA-256 (normal) · declared unknown with `hashes: []` (C35) · SHA-512 · SHA3-256 · MD5 only · SHA-1 + SHA-256 · BLAKE3 only · wrong length · all zeros · not hexadecimal [error] · missing |
 | Component License | SPDX expression (normal) · SPDX id · name + URL · name only · NOASSERTION · NONE · invalid expression · deprecated SPDX id · LicenseRef · missing |
 | Component Dependency Relationship | entry in `dependencies` (normal) · listed only in another component's `dependsOn` · in no relationship · no bom-ref · declared incomplete in `compositions` · nothing depends on it, but it has its own entry |
 
@@ -77,6 +77,7 @@ These frames combine several choices, the way student projects tend to:
 - **X03**: a microcontroller whose licence is declared not applicable with `NONE`.
 - **X04**: an AI model and a dataset without identifiers.
 - **X05**: a large BOM with 3,000 extra libraries, to test performance.
+- **X06**: the hardware-only BOM of X02 with every hash declared unknown (`hashes: []`): compliant, but not complete.
 
 ## Reference frames
 

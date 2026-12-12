@@ -9,16 +9,16 @@ import {
   type CheckResult,
   type ComponentElementId,
   type ComponentResult,
-  type DocumentElementId,
+  type Diagnostic,
   type ElementId,
   type FieldResult,
   type FieldState,
 } from '@bomcheck/checker/meta';
-import { GuideToggle, Score, StateKey, StatePill, cleanMessage, formatBytes } from './ui';
+import { CisaText, GuideToggle, HowTo, Score, StateKey, StatePill, cleanMessage } from './ui';
 import { track } from './track';
 
 const PAGE = 50;
-const AFFECTED_SHOWN = 8;
+const AFFECTED_SHOWN = 10;
 
 const SHORT: Record<ComponentElementId, string> = {
   producer: 'Producer',
@@ -35,6 +35,9 @@ const LABELS: Record<ElementId, string> = { ...DOCUMENT_LABELS, ...COMPONENT_LAB
 const fails = (f: FieldResult) => !PASSING_STATES.has(f.state);
 const hasProblem = (c: ComponentResult) => COMPONENT_ELEMENTS.some((id) => fails(c.fields[id]));
 const componentName = (c: ComponentResult) => `${c.name ?? '(no name)'}${c.version ? ` ${c.version}` : ''}`;
+const isDocument = (id: ElementId): id is (typeof DOCUMENT_ELEMENTS)[number] => (DOCUMENT_ELEMENTS as string[]).includes(id);
+
+// ---------------------------------------------------------------- header
 
 function Mark({ ok }: { ok: boolean | null }) {
   const [cls, sym, label] = ok === null ? ['tone-neutral', '–', 'not checked'] : ok ? ['tone-good', '✓', 'passed'] : ['tone-critical', '✗', 'failed'];
@@ -45,218 +48,303 @@ function Mark({ ok }: { ok: boolean | null }) {
   );
 }
 
-/** The three stages: JSON, CycloneDX 1.7, CISA 2026 data fields. */
-function Stages({ result }: { result: CheckResult }) {
+/** The three stages on one line. */
+export function Stages({ result }: { result: CheckResult }) {
   const json = result.stoppedAt !== 'json';
   const standard = json ? !result.stoppedAt : null;
-  const line = (d: { line?: number; message: string }) => (d.line ? `Line ${d.line}: ${d.message}` : d.message);
-  const jsonProblems = result.stoppedAt === 'json' ? result.diagnostics.map(line) : [];
-  const problems: string[] = [];
-  if (result.stoppedAt === 'standard') {
-    if (!result.schema.valid) problems.push(`${result.schema.errorCount} schema error(s), listed below.`);
-    for (const d of result.diagnostics) problems.push(line(d));
-  }
+  const fields = standard ? result.compliant : null;
   return (
-    <ol className="stages">
+    <ol className="stages-inline" aria-label="Stages">
       <li>
-        <Mark ok={json} /> <strong>1. JSON</strong>: {json ? 'valid JSON object' : 'not a valid JSON object'}
-        {jsonProblems.length > 0 && (
-          <ul className="small">
-            {jsonProblems.map((p, i) => (
-              <li key={i}>{p}</li>
-            ))}
-          </ul>
-        )}
+        <Mark ok={json} /> 1. JSON
       </li>
       <li>
-        <Mark ok={standard} /> <strong>2. CycloneDX 1.7</strong>: {standard === null ? 'not checked' : standard ? 'conforms to the schema and the standard' : 'does not conform'}
-        {problems.length > 0 && (
-          <ul className="small">
-            {problems.map((p, i) => (
-              <li key={i}>{p}</li>
-            ))}
-          </ul>
-        )}
+        <Mark ok={standard} /> 2. CycloneDX 1.7
       </li>
       <li>
-        <Mark ok={standard ? result.compliant : null} /> <strong>3. CISA 2026 data fields</strong>:{' '}
-        {standard
-          ? result.compliant
-            ? 'every element satisfied'
-            : 'some elements not satisfied, see “To fix”'
-          : json
-            ? 'not checked, because the file does not conform to CycloneDX 1.7'
-            : 'not checked'}
+        <Mark ok={fields} /> 3. CISA 2026 elements
       </li>
     </ol>
   );
 }
 
-function SchemaErrors({ result }: { result: CheckResult }) {
-  if (result.schema.errorCount === 0) return null;
+/** Badge, scores and stages. */
+export function ResultSummary({ result }: { result: CheckResult }) {
+  const s = result.scores;
+  const satisfied = result.elements.filter((e) => e.total > 0 && e.pass === e.total).length;
+  const fix = result.elements.length - satisfied;
   return (
-    <section className="card">
-      <h3>Schema errors (CycloneDX 1.7)</h3>
-      <p className="small muted">
-        {result.schema.errorCount} error(s){result.schema.truncated ? `, first ${result.schema.errors.length} shown` : ''}. Fix these first: the CISA data fields
-        are checked only once the file conforms to CycloneDX 1.7.
-      </p>
-      <div className="table-wrap" style={{ maxHeight: '24rem' }}>
-        <table>
-          <thead>
-            <tr>
-              <th className="num">Line</th>
-              <th>Location</th>
-              <th>Problem</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.schema.errors.map((e, i) => (
-              <tr key={i}>
-                <td className="num">{e.line ?? ''}</td>
-                <td className="mono">{e.path}</td>
-                <td>{e.message}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="summary">
+      <div className="summary-top">
+        <span className={`badge ${result.compliant ? 'yes' : 'no'}`}>{result.compliant ? '✓ Compliant' : '✗ Not compliant'}</span>
+        <Stages result={result} />
       </div>
-    </section>
-  );
-}
-
-/** The elements that are not satisfied, each with the items concerned and the guidance. */
-function ToFix({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
-  const docItems = DOCUMENT_ELEMENTS.filter((id) => fails(result.document![id]));
-  const compItems = COMPONENT_ELEMENTS.map((id) => ({ id, affected: result.components.filter((c) => fails(c.fields[id])) })).filter((x) => x.affected.length > 0);
-  const noComponents = result.components.length === 0;
-  const count = docItems.length + compItems.length + (noComponents ? 1 : 0);
-
-  if (count === 0) {
-    return (
-      <div className="tofix tofix-done">
-        <strong>Nothing to fix.</strong> Every CISA 2026 element is satisfied for the document and for every component.
-      </div>
-    );
-  }
-  return (
-    <div className="tofix">
-      <h3>
-        To fix <span className="muted">({count} element{count === 1 ? '' : 's'})</span>
-      </h3>
-      <ul className="tofix-list">
-        {noComponents && (
-          <li>
-            <div className="tofix-head">
-              <strong>Components</strong> <StatePill state="missing" long />
+      {s ? (
+        <div className="scores">
+          <Score label="CISA compliance" value={s.compliance} sub="values given or declared unknown" />
+          <Score label="Information completeness" value={s.completeness} sub="only values given" />
+          <div className="score score-plain">
+            <div className="score-value">
+              {satisfied}/{result.elements.length}
             </div>
-            <p className="small">The BOM lists no components, so none of the eight component elements can be satisfied. Add the target in metadata.component and its parts in components.</p>
-          </li>
-        )}
-        {docItems.map((id) => {
-          const f = result.document![id];
-          return (
-            <li key={id}>
-              <div className="tofix-head">
-                <strong>{DOCUMENT_LABELS[id]}</strong> <StatePill state={f.state} long />
-              </div>
-              {(f.messages ?? []).map((m, i) => (
-                <p key={i} className="small">
-                  {cleanMessage(m, DOCUMENT_LABELS[id])}
-                </p>
-              ))}
-              <GuideToggle id={id} checkSeq={checkSeq} />
-            </li>
-          );
-        })}
-        {compItems.map(({ id, affected }) => (
-          <li key={id}>
-            <div className="tofix-head">
-              <strong>{COMPONENT_LABELS[id]}</strong>{' '}
-              <span className="small muted">
-                {affected.length} of {result.components.length} component{result.components.length === 1 ? '' : 's'}
-              </span>
-            </div>
-            <ul className="affected small">
-              {affected.slice(0, AFFECTED_SHOWN).map((c) => {
-                const f = c.fields[id];
-                return (
-                  <li key={c.index}>
-                    <StatePill state={f.state} /> <strong>{componentName(c)}</strong>
-                    {c.line ? <span className="muted"> (line {c.line})</span> : null}
-                    {(f.messages ?? []).slice(0, 2).map((m, i) => (
-                      <div key={i} className="muted">
-                        {cleanMessage(m, COMPONENT_LABELS[id])}
-                      </div>
-                    ))}
-                  </li>
-                );
-              })}
-            </ul>
-            {affected.length > AFFECTED_SHOWN && (
-              <p className="small muted">…and {affected.length - AFFECTED_SHOWN} more: see the Components table below.</p>
-            )}
-            <GuideToggle id={id} checkSeq={checkSeq} />
-          </li>
-        ))}
-      </ul>
+            <div className="score-label">elements satisfied</div>
+            <div className="score-sub">{fix === 0 ? 'nothing to fix' : `${fix} to fix`}</div>
+          </div>
+        </div>
+      ) : (
+        <p className="small">
+          {result.stoppedAt === 'json' ? 'The file could not be read as a JSON object.' : 'The file does not conform to CycloneDX 1.7.'} The CISA elements are checked once
+          stages 1 and 2 pass.
+        </p>
+      )}
     </div>
   );
 }
 
-function DocumentFields({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
-  const document = result.document!;
+// ---------------------------------------------------------------- stopped at stage 1 or 2
+
+function Problem({ d }: { d: Diagnostic }) {
   return (
-    <ul className="fields">
-      {DOCUMENT_ELEMENTS.map((id: DocumentElementId) => {
-        const f = document[id];
-        return (
-          <li key={id} className={fails(f) ? 'field-bad' : ''}>
-            <div className="field-head">
-              <span className="field-label">{DOCUMENT_LABELS[id]}</span>
-              <StatePill state={f.state} long />
-              {f.value && <span className="mono field-value break">{f.value}</span>}
-            </div>
-            <div className="small muted">
-              Given as <span className="mono">{f.form}</span>
-              {f.path && (
-                <>
-                  {' '}
-                  at <span className="mono">{f.path}</span>
-                </>
-              )}
-            </div>
-            {(f.messages ?? []).map((m, i) => (
-              <div key={i} className="small">
-                {cleanMessage(m, DOCUMENT_LABELS[id])}
-              </div>
-            ))}
-            {id === 'sbomAuthorSignature' && result.signature && (
-              <ul className="small signers">
-                {result.signature.signers.map((s, i) => (
-                  <li key={i}>
-                    {s.ok ? '✓ verified' : s.verifiable ? '✗ not valid' : '✗ not verifiable'}
-                    {s.algorithm && <> · {s.algorithm}</>}
-                    {s.fingerprint && (
-                      <>
-                        {' '}
-                        · key fingerprint <span className="mono break">{s.fingerprint}</span>
-                      </>
-                    )}
-                    {s.subject && <> · certificate “{s.subject}”</>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            <GuideToggle id={id} checkSeq={checkSeq} satisfied={!fails(f)} />
-          </li>
-        );
-      })}
-    </ul>
+    <li className="problem">
+      <div>
+        {d.line !== undefined && (
+          <span className="mono muted">
+            line {d.line}
+            {d.column !== undefined ? `, column ${d.column}` : ''}:{' '}
+          </span>
+        )}
+        <strong>{d.message}</strong>
+      </div>
+      {d.excerpt !== undefined && (
+        <pre className="excerpt" aria-label="The line with the problem">
+          {d.excerpt}
+          {'\n'}
+          {' '.repeat(d.caret ?? 0)}^
+        </pre>
+      )}
+      {d.hint && <div className="small">{d.hint}</div>}
+    </li>
   );
 }
 
-export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+export function StoppedView({ result }: { result: CheckResult }) {
+  const [all, setAll] = useState(false);
+  const errors = result.schema.errors;
+  const shown = all ? errors : errors.slice(0, 25);
+  return (
+    <section className="card">
+      <h3>{result.stoppedAt === 'json' ? 'Stage 1: the file is not a JSON object' : 'Stage 2: the file does not conform to CycloneDX 1.7'}</h3>
+      {result.diagnostics.length > 0 && (
+        <ul className="problems">
+          {result.diagnostics.map((d, i) => (
+            <Problem key={i} d={d} />
+          ))}
+        </ul>
+      )}
+      {result.schema.errorCount > 0 && (
+        <>
+          <h4>
+            Schema errors <span className="muted">({result.schema.errorCount})</span>
+          </h4>
+          <p className="small muted">Line numbers refer to the file you selected. Fixing the first error often removes several later ones.</p>
+          <ul className="schema-errors">
+            {shown.map((e, i) => (
+              <li key={i}>
+                <span className="mono muted">{e.line !== undefined ? `line ${e.line}` : 'top level'}</span> <span className="mono">{e.path}</span>: {e.message}
+              </li>
+            ))}
+          </ul>
+          {errors.length > 25 && (
+            <button className="link" onClick={() => setAll(!all)}>
+              {all ? 'Show the first 25' : `Show all ${errors.length}${result.schema.truncated ? ` (of ${result.schema.errorCount})` : ''}`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------- CISA elements
+
+interface Status {
+  tone: string;
+  symbol: string;
+  text: string;
+  ok: boolean;
+}
+
+function statusOf(result: CheckResult, id: ElementId): Status {
+  if (isDocument(id)) {
+    const f = result.document![id];
+    const ok = !fails(f);
+    const text = f.state === 'asserted' ? f.value ?? 'given' : f.state.replace(/-/g, ' ');
+    return { ok, tone: ok ? (f.state === 'asserted' ? 'tone-good' : 'tone-warning') : 'tone-critical', symbol: ok ? (f.state === 'asserted' ? '✓' : '?') : '✗', text };
+  }
+  const n = result.components.length;
+  if (n === 0) return { ok: false, tone: 'tone-critical', symbol: '✗', text: 'no components listed' };
+  const bad = result.components.filter((c) => fails(c.fields[id])).length;
+  const unknown = result.components.filter((c) => c.fields[id].state === 'declared-unknown').length;
+  if (bad > 0) return { ok: false, tone: 'tone-critical', symbol: '✗', text: `${bad} of ${n} component${n === 1 ? '' : 's'} not satisfied` };
+  if (unknown > 0) return { ok: true, tone: 'tone-warning', symbol: '?', text: `all ${n} satisfied, ${unknown} declared unknown` };
+  return { ok: true, tone: 'tone-good', symbol: '✓', text: `all ${n} given` };
+}
+
+function Found({ result, id }: { result: CheckResult; id: ElementId }) {
+  const [all, setAll] = useState(false);
+  if (isDocument(id)) {
+    const f = result.document![id];
+    return (
+      <div className="found">
+        <div className="field-head">
+          <StatePill state={f.state} long />
+          {f.value && <span className="mono field-value break">{f.value}</span>}
+        </div>
+        <div className="small muted">
+          Given as <span className="mono">{f.form}</span>
+          {f.path && (
+            <>
+              {' '}
+              at <span className="mono">{f.path}</span>
+            </>
+          )}
+        </div>
+        {(f.messages ?? []).map((m, i) => (
+          <div key={i} className="small">
+            {cleanMessage(m, LABELS[id])}
+          </div>
+        ))}
+        {id === 'sbomAuthorSignature' && result.signature && (
+          <ul className="small signers">
+            {result.signature.signers.map((s, i) => (
+              <li key={i}>
+                {s.ok ? '✓ verified' : s.verifiable ? '✗ not valid' : '✗ not verifiable'}
+                {s.algorithm && <> · {s.algorithm}</>}
+                {s.fingerprint && (
+                  <>
+                    {' '}
+                    · key <span className="mono break">{s.fingerprint}</span>
+                  </>
+                )}
+                {s.subject && <> · certificate “{s.subject}”</>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+  const failing = result.components.filter((c) => fails(c.fields[id as ComponentElementId]));
+  const unknown = result.components.filter((c) => c.fields[id as ComponentElementId].state === 'declared-unknown');
+  const list = failing.length ? failing : unknown;
+  const shown = all ? list : list.slice(0, AFFECTED_SHOWN);
+  if (result.components.length === 0) return <p className="small">The BOM lists no components. Add the product in metadata.component and its parts in components.</p>;
+  return (
+    <div className="found">
+      {failing.length === 0 && (
+        <p className="small">
+          Every component satisfies this element{unknown.length ? `; ${unknown.length} declare it unknown (they count for compliance, not for completeness):` : '.'}
+        </p>
+      )}
+      {list.length > 0 && (
+        <ul className="affected small">
+          {shown.map((c) => {
+            const f = c.fields[id as ComponentElementId];
+            return (
+              <li key={c.index}>
+                <StatePill state={f.state} /> <strong>{componentName(c)}</strong>
+                {c.line !== undefined && <span className="muted"> · line {c.line}</span>}
+                {fails(f) &&
+                  (f.messages ?? []).slice(0, 2).map((m, i) => (
+                    <div key={i} className="muted">
+                      {cleanMessage(m, LABELS[id])}
+                    </div>
+                  ))}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {list.length > AFFECTED_SHOWN && (
+        <button className="link" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${list.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ElementRow({ result, id, open, onToggle, checkSeq }: { result: CheckResult; id: ElementId; open: boolean; onToggle: () => void; checkSeq?: number }) {
+  const st = statusOf(result, id);
+  return (
+    <li className={`element${open ? ' open' : ''}${st.ok ? '' : ' bad'}`}>
+      <button className="element-head" aria-expanded={open} onClick={onToggle}>
+        <span className={`pill ${st.tone}`} aria-hidden="true">
+          {st.symbol}
+        </span>
+        <span className="element-label">{LABELS[id]}</span>
+        <span className="element-status muted break">{st.text}</span>
+        <span className="chevron" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      {open && (
+        <div className="element-body">
+          <h4>What bomcheck found</h4>
+          <Found result={result} id={id} />
+          <h4>{st.ok ? 'What is accepted' : 'How to fix'}</h4>
+          <HowTo id={id} />
+          <CisaText id={id} checkSeq={checkSeq} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function ElementsTab({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+  const [open, setOpen] = useState<ElementId | null>(null);
+  const [onlyBad, setOnlyBad] = useState(false);
+  const toggle = (id: ElementId) => {
+    const next = open === id ? null : id;
+    setOpen(next);
+    if (next) track('element_opened', { check: checkSeq, element: id });
+  };
+  const group = (title: string, ids: ElementId[]) => {
+    const visible = onlyBad ? ids.filter((id) => !statusOf(result, id).ok) : ids;
+    return (
+      <>
+        <h3 className="group-title">
+          {title} <span className="muted small">({ids.filter((id) => statusOf(result, id).ok).length} of {ids.length} satisfied)</span>
+        </h3>
+        {visible.length === 0 ? (
+          <p className="small muted">Nothing to fix here.</p>
+        ) : (
+          <ul className="elements">
+            {visible.map((id) => (
+              <ElementRow key={id} result={result} id={id} open={open === id} onToggle={() => toggle(id)} checkSeq={checkSeq} />
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  };
+  return (
+    <div>
+      <div className="tab-tools">
+        <label className="checkbox small">
+          <input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} /> Only elements to fix
+        </label>
+        <StateKey />
+      </div>
+      {group('SBOM (document)', [...DOCUMENT_ELEMENTS])}
+      {group('Every component', [...COMPONENT_ELEMENTS])}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- components
+
+export function ComponentsTab({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
   const [show, setShow] = useState<'problems' | 'all'>('problems');
   const [category, setCategory] = useState('all');
   const [type, setType] = useState('all');
@@ -288,201 +376,150 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
     setPage(0);
     track('filter_changed', { check: checkSeq, filter: name, value });
   };
-
-  if (result.stoppedAt || !result.document || !result.scores) {
-    return (
-      <div>
-        <section className="card">
-          <div className="row">
-            <div className="grow">
-              <h2>Result</h2>
-              <p className="muted small">
-                {formatBytes(result.input.bytes)} · rules {result.tool.rules}
-              </p>
-            </div>
-            <span className="badge no">✗ Not compliant</span>
-          </div>
-          <Stages result={result} />
-        </section>
-        <SchemaErrors result={result} />
-      </div>
-    );
-  }
-  const scores = result.scores;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice(page * PAGE, page * PAGE + PAGE);
 
   return (
     <div>
-      <section className="card">
-        <div className="row">
-          <div className="grow">
-            <h2>Result</h2>
-            <p className="muted small">
-              {formatBytes(result.input.bytes)} · {result.stats.components} component(s) · rules {result.tool.rules}
-            </p>
+      <div className="filters">
+        <div className="segmented" role="group" aria-label="Which components">
+          <button aria-pressed={show === 'problems'} onClick={() => changeFilter('show', 'problems', setShow)}>
+            With problems ({withProblems})
+          </button>
+          <button aria-pressed={show === 'all'} onClick={() => changeFilter('show', 'all', setShow)}>
+            All ({result.components.length})
+          </button>
+        </div>
+        <input
+          type="search"
+          placeholder="Search name, version, bom-ref"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(0);
+          }}
+          onBlur={() => search && track('filter_changed', { check: checkSeq, filter: 'search', value: search.slice(0, 80) })}
+          aria-label="Search components"
+        />
+        <details className="more-filters">
+          <summary>More filters</summary>
+          <div className="filters">
+            <select value={category} onChange={(e) => changeFilter('category', e.target.value, setCategory)} aria-label="Category">
+              <option value="all">All categories</option>
+              <option value="software">Software</option>
+              <option value="hardware">Hardware</option>
+              <option value="ai">AI</option>
+              <option value="unknown">No type</option>
+            </select>
+            <select value={type} onChange={(e) => changeFilter('type', e.target.value, setType)} aria-label="Type">
+              <option value="all">All types</option>
+              {types.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <select value={stateFilter} onChange={(e) => changeFilter('state', e.target.value, setStateFilter)} aria-label="State">
+              <option value="all">Any state</option>
+              {FIELD_STATES.map((s) => (
+                <option key={s} value={s}>
+                  {s.replace(/-/g, ' ')}
+                </option>
+              ))}
+            </select>
+            <select value={elementFilter} onChange={(e) => changeFilter('element', e.target.value, setElementFilter)} aria-label="Element">
+              <option value="all">in any element</option>
+              {COMPONENT_ELEMENTS.map((id) => (
+                <option key={id} value={id}>
+                  in {COMPONENT_LABELS[id]}
+                </option>
+              ))}
+            </select>
           </div>
-          <span className={`badge ${result.compliant ? 'yes' : 'no'}`}>{result.compliant ? '✓ Compliant' : '✗ Not compliant'}</span>
-        </div>
-        <div className="scores">
-          <Score label="CISA compliance" value={scores.compliance} sub="asserted and declared-unknown values count" />
-          <Score label="Information completeness" value={scores.completeness} sub="only asserted values count" />
-        </div>
-        <Stages result={result} />
-        <ToFix result={result} checkSeq={checkSeq} />
-        <StateKey />
-      </section>
-
-      <section className="card">
-        <h3>SBOM data (document level)</h3>
-        <DocumentFields result={result} checkSeq={checkSeq} />
-      </section>
-
-      <section className="card">
-        <h3>Component data: totals</h3>
+        </details>
+        <span className="muted small">{filtered.length} shown · select a row for details</span>
+      </div>
+      {filtered.length === 0 ? (
+        <p className="small muted">{show === 'problems' && withProblems === 0 ? 'No component has a problem.' : 'No component matches the filters.'}</p>
+      ) : (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>CISA 2026 element</th>
-                <th className="num">Satisfied</th>
-                {FIELD_STATES.map((s) => (
-                  <th key={s} className="num">
-                    <StatePill state={s} />
+                <th className="num">Line</th>
+                <th>Component</th>
+                <th>Type</th>
+                {COMPONENT_ELEMENTS.map((id) => (
+                  <th key={id} title={COMPONENT_LABELS[id]}>
+                    {SHORT[id]}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {result.elements
-                .filter((e) => e.level === 'component')
-                .map((e) => (
-                  <tr key={e.id}>
-                    <td>{e.label}</td>
-                    <td className="num">
-                      {e.pass}/{e.total}
-                    </td>
-                    {FIELD_STATES.map((s) => (
-                      <td key={s} className="num">
-                        {e.states[s] || ''}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
+              {shown.map((c) => (
+                <ComponentRow
+                  key={c.index}
+                  c={c}
+                  checkSeq={checkSeq}
+                  open={open === c.index}
+                  onToggle={() => {
+                    const next = open === c.index ? null : c.index;
+                    setOpen(next);
+                    if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
+                  }}
+                />
+              ))}
             </tbody>
           </table>
         </div>
-      </section>
-
-      <section className="card">
-        <h3>Components</h3>
-        <div className="filters">
-          <div className="segmented" role="group" aria-label="Which components">
-            <button aria-pressed={show === 'problems'} onClick={() => changeFilter('show', 'problems', setShow)}>
-              With problems ({withProblems})
-            </button>
-            <button aria-pressed={show === 'all'} onClick={() => changeFilter('show', 'all', setShow)}>
-              All ({result.components.length})
-            </button>
-          </div>
-          <input
-            type="search"
-            placeholder="Search name, version, bom-ref"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(0);
-            }}
-            onBlur={() => search && track('filter_changed', { check: checkSeq, filter: 'search', value: search.slice(0, 80) })}
-            aria-label="Search components"
-          />
-          <details className="more-filters">
-            <summary>More filters</summary>
-            <div className="filters">
-              <select value={category} onChange={(e) => changeFilter('category', e.target.value, setCategory)} aria-label="Category">
-                <option value="all">All categories</option>
-                <option value="software">Software</option>
-                <option value="hardware">Hardware</option>
-                <option value="ai">AI</option>
-                <option value="unknown">No type</option>
-              </select>
-              <select value={type} onChange={(e) => changeFilter('type', e.target.value, setType)} aria-label="Type">
-                <option value="all">All types</option>
-                {types.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              <select value={stateFilter} onChange={(e) => changeFilter('state', e.target.value, setStateFilter)} aria-label="State">
-                <option value="all">Any state</option>
-                {FIELD_STATES.map((s) => (
-                  <option key={s} value={s}>
-                    {s.replace(/-/g, ' ')}
-                  </option>
-                ))}
-              </select>
-              <select value={elementFilter} onChange={(e) => changeFilter('element', e.target.value, setElementFilter)} aria-label="Element">
-                <option value="all">in any element</option>
-                {COMPONENT_ELEMENTS.map((id) => (
-                  <option key={id} value={id}>
-                    in {COMPONENT_LABELS[id]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </details>
-          <span className="muted small">{filtered.length} shown · click a row for details</span>
+      )}
+      {pages > 1 && (
+        <div className="pager">
+          <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+            Previous
+          </button>
+          <span className="small">
+            Page {page + 1} of {pages}
+          </span>
+          <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
+            Next
+          </button>
         </div>
-        {filtered.length === 0 ? (
-          <p className="small muted">{show === 'problems' && withProblems === 0 ? 'No component has a problem.' : 'No component matches the filters.'}</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th className="num">Line</th>
-                  <th>Component</th>
-                  <th>Type</th>
-                  {COMPONENT_ELEMENTS.map((id) => (
-                    <th key={id} title={COMPONENT_LABELS[id]}>
-                      {SHORT[id]}
-                    </th>
+      )}
+      <h3 className="group-title">Totals per element</h3>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>CISA 2026 element</th>
+              <th className="num">Satisfied</th>
+              {FIELD_STATES.map((s) => (
+                <th key={s} className="num">
+                  <StatePill state={s} />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {result.elements
+              .filter((e) => e.level === 'component')
+              .map((e) => (
+                <tr key={e.id}>
+                  <td>{e.label}</td>
+                  <td className="num">
+                    {e.pass}/{e.total}
+                  </td>
+                  {FIELD_STATES.map((s) => (
+                    <td key={s} className="num">
+                      {e.states[s] || ''}
+                    </td>
                   ))}
                 </tr>
-              </thead>
-              <tbody>
-                {shown.map((c) => (
-                  <ComponentRow
-                    key={c.index}
-                    c={c}
-                    checkSeq={checkSeq}
-                    open={open === c.index}
-                    onToggle={() => {
-                      const next = open === c.index ? null : c.index;
-                      setOpen(next);
-                      if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
-                    }}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {pages > 1 && (
-          <div className="pager">
-            <button disabled={page === 0} onClick={() => setPage(page - 1)}>
-              Previous
-            </button>
-            <span className="small">
-              Page {page + 1} of {pages}
-            </span>
-            <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
-              Next
-            </button>
-          </div>
-        )}
-      </section>
+              ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -530,15 +567,6 @@ function ComponentRow({ c, open, onToggle, checkSeq }: { c: ComponentResult; ope
                       <span className="field-label">{COMPONENT_LABELS[id]}</span>
                       <StatePill state={f.state} long />
                       {f.value && <span className="mono field-value break">{f.value}</span>}
-                    </div>
-                    <div className="small muted">
-                      Given as <span className="mono">{f.form}</span>
-                      {f.path && (
-                        <>
-                          {' '}
-                          at <span className="mono">{f.path}</span>
-                        </>
-                      )}
                     </div>
                     {(f.messages ?? []).map((m, i) => (
                       <div key={i} className="small">

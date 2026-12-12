@@ -25,7 +25,7 @@ export function StatePill({ state, long = false }: { state: FieldState; long?: b
 /** What each field state means, and whether it satisfies CISA 2026. */
 export const STATE_MEANING: Record<FieldState, string> = {
   'asserted': 'a usable value is given. Satisfies CISA.',
-  'declared-unknown': 'the value is explicitly declared unknown with NOASSERTION or UNKNOWN (for dependencies: an incomplete or unknown aggregate in compositions). CISA asks authors to say when information is unknown, so this satisfies CISA.',
+  'declared-unknown': 'the value is explicitly declared unknown: NOASSERTION or UNKNOWN as the value, an empty hashes list ("hashes": []) for hashes, or an unknown or incomplete compositions aggregate for dependencies. CISA asks authors to say when information is unknown, so this satisfies CISA compliance, but not information completeness.',
   'declared-not-applicable': 'the value is declared not applicable with NONE. CISA has no such option, so it does not satisfy CISA.',
   'placeholder': 'a filler value is given instead of data (e.g. TBD, N/A, latest, an all-zero digest). Does not satisfy CISA.',
   'invalid': 'a value is given but is not acceptable (e.g. a malformed PURL or CPE, a non-SPDX licence without URL or text, a hash algorithm not approved by NIST, a signature that cannot be verified). Does not satisfy CISA.',
@@ -93,11 +93,9 @@ export function StateKey() {
           </tr>
           <tr>
             <td>
-              <strong>Why and how</strong>
+              <strong>How to fix</strong>
             </td>
-            <td>
-              the CISA 2026 text for the element, what bomcheck accepts, where the value goes in CycloneDX 1.7 JSON, and an example.
-            </td>
+            <td>what bomcheck accepts, how to say a value is unknown, where the value goes in CycloneDX 1.7 JSON, and an example. “What CISA 2026 says” quotes the CISA text.</td>
           </tr>
         </tbody>
       </table>
@@ -113,26 +111,11 @@ export function cleanMessage(message: string, label: string): string {
   return m.charAt(0).toUpperCase() + m.slice(1);
 }
 
-/** CISA 2026 text, what bomcheck accepts, where the value goes, an example and links. */
-export function GuidePanel({ id }: { id: ElementId }) {
+/** What bomcheck accepts, how to say "unknown", where the value goes, an example and links. */
+export function HowTo({ id }: { id: ElementId }) {
   const g = GUIDE[id];
   return (
-    <div className="guide">
-      <blockquote className="cisa">
-        <p>
-          <strong>CISA 2026 definition:</strong> “{g.cisa.definition}”
-        </p>
-        {g.cisa.text.map((t, i) => (
-          <p key={i}>“{t}”</p>
-        ))}
-        <footer className="small muted">
-          <a href={CISA_DOCUMENT.url} target="_blank" rel="noreferrer">
-            {CISA_DOCUMENT.title}
-          </a>
-          , page {g.cisa.page}
-        </footer>
-      </blockquote>
-      <h4>What bomcheck accepts</h4>
+    <div className="howto">
       <ul>
         {g.accepts.map((a, i) => (
           <li key={i}>{a}</li>
@@ -143,15 +126,15 @@ export function GuidePanel({ id }: { id: ElementId }) {
           <strong>Value unknown?</strong> {g.unknown}
         </p>
       )}
-      <h4>Where it goes in your CycloneDX file</h4>
-      <ul className="mono-list">
+      <p className="where">
+        <strong>Where:</strong>{' '}
         {g.where.map((w, i) => (
-          <li key={i}>
+          <span key={i}>
+            {i > 0 && ', '}
             <code>{w}</code>
-          </li>
+          </span>
         ))}
-      </ul>
-      <h4>Example</h4>
+      </p>
       <pre>
         <code>{g.example}</code>
       </pre>
@@ -169,7 +152,31 @@ export function GuidePanel({ id }: { id: ElementId }) {
   );
 }
 
-/** A "Why and how" button that opens the guide for one element. */
+/** The CISA 2026 definition and sentences for an element, quoted, collapsed by default. */
+export function CisaText({ id, checkSeq }: { id: ElementId; checkSeq?: number }) {
+  const g = GUIDE[id];
+  return (
+    <details className="cisa-text" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track('cisa_text_opened', { check: checkSeq, element: id })}>
+      <summary>What CISA 2026 says</summary>
+      <blockquote className="cisa">
+        <p>
+          <strong>Definition:</strong> “{g.cisa.definition}”
+        </p>
+        {g.cisa.text.map((t, i) => (
+          <p key={i}>“{t}”</p>
+        ))}
+        <footer className="small muted">
+          <a href={CISA_DOCUMENT.url} target="_blank" rel="noreferrer">
+            {CISA_DOCUMENT.title}
+          </a>
+          , page {g.cisa.page}
+        </footer>
+      </blockquote>
+    </details>
+  );
+}
+
+/** A compact "Why and how" toggle (used in the components table). */
 export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId; checkSeq?: number; satisfied?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
@@ -182,9 +189,14 @@ export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId
           if (!open) track('guide_opened', { check: checkSeq, element: id });
         }}
       >
-        {open ? 'Hide' : satisfied ? 'Why and how' : 'Why and how to fix'}
+        {open ? 'Hide' : satisfied ? 'Why and how' : 'How to fix'}
       </button>
-      {open && <GuidePanel id={id} />}
+      {open && (
+        <div className="guide">
+          <HowTo id={id} />
+          <CisaText id={id} checkSeq={checkSeq} />
+        </div>
+      )}
     </div>
   );
 }

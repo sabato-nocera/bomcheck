@@ -1,4 +1,4 @@
-# bomcheck rules (`cisa2026-cdx1.7-r5`)
+# bomcheck rules (`cisa2026-cdx1.7-r6`)
 
 bomcheck adds no conventions of its own. It reads only what CycloneDX 1.7 defines, plus the explicit-unknown values `NOASSERTION`, `UNKNOWN` and `NONE` used across SBOM tools (from SPDX). It judges them against the CISA 2026 text.
 
@@ -11,7 +11,10 @@ bomcheck checks one file in three stages and stops at the first one that fails:
    - It follows two rules of the standard that the schema cannot express: every `bom-ref` is unique, and every `dependencies[].ref` and `dependsOn` entry points to an existing `bom-ref`.
 3. **CISA 2026 data fields**: the 17 data fields of the *2026 Minimum Elements for a Software Bill of Materials* ([PDF](https://www.ic3.gov/CSA/2026/260729.pdf)). The component-level fields are checked for every component, including `metadata.component` (the product the BOM describes) and nested components. Then the two scores (0 to 100) and the "Compliant" badge are computed. Stage 3 reports field states only: nothing outside the 17 elements is reported.
 
-A file that fails stage 1 or 2 gets no data-field results and no scores. Its result lists the JSON error, or the schema errors and standard violations, with line numbers.
+A file that fails stage 1 or 2 gets no data-field results and no scores. Its result explains the problem in plain words:
+
+- **Stage 1**: empty files, CycloneDX XML, other XML or HTML, UTF-16 text, PDFs, ZIP archives and images are recognised and named. For a JSON syntax error, bomcheck's own scanner (`packages/checker/src/jsonscan.ts`, which agrees with `JSON.parse` on 30,000 fuzzed files) gives the line, the column, the line itself with a marker, and the likely cause: a trailing comma, a missing comma or colon, a comment, single quotes, an unquoted name, `NaN`, `True`, a leading zero, a line break inside a string, an unclosed string, a cut-off file, or text after the end.
+- **Stage 2**: the schema errors with line numbers, plus explanations for an SPDX document, a missing `specVersion`, a `specVersion` written as a number, and older CycloneDX versions.
 
 There are no online lookups. Every check uses only the file itself.
 
@@ -31,9 +34,18 @@ Every field of every component (and of the document) gets exactly one of seven s
 | empty | the key is present with an empty value | no | no |
 | missing | not given at all | no | no |
 
-CISA 2026 asks authors to state when information is **unknown**. It does not offer "not applicable", so `declared not applicable` does not pass. For example, a hardware part with no licence should declare it unknown (licence name `NOASSERTION`) rather than not applicable.
+CISA 2026 asks authors to state when information is **unknown**, for every data field (p. 13: "If information required for any of the data fields is not provided, the SBOM author should explicitly state whether the information is unknown…"). It does not offer "not applicable", so `declared not applicable` does not pass. For example, a hardware part with no licence should declare it unknown (licence name `NOASSERTION`) rather than not applicable.
 
-Some values cannot be declared unknown in CycloneDX at all. A hash must be hexadecimal, so `NOASSERTION` is a schema error. A component without a hash, such as a hardware part with no executable artefact, therefore fails Component Hash Value and Hash Algorithm.
+How to declare a value unknown in CycloneDX 1.7:
+
+| Element | How |
+|---|---|
+| Author, Tool name/version, Producer, Name, Version, Identifiers, Licence, Generation context (custom lifecycle name) | `NOASSERTION` (or `UNKNOWN`) as the value of the normal field |
+| Hash value and algorithm | an empty list, `"hashes": []`. CycloneDX accepts only hexadecimal digests, so `NOASSERTION` cannot be written there; the explicit empty list is the only way to state it in the format. A component without a `hashes` key at all is *missing*. |
+| Dependency relationship | a `compositions` entry whose aggregate is not `complete` (e.g. `unknown`) listing the component under `dependencies` |
+| Timestamp, SBOM version, data format name/version, signature | cannot be unknown: the SBOM author produces them |
+
+Elsewhere, an empty list stays *empty* (fails). "Withheld" information (also mentioned by CISA) is not supported.
 
 Each result also records the **form** in which a value was given (for example `purl`, `cpe`, `cdx:device:sku`, `spdx-id`, `expression`, `name+url`, `sentinel:NOASSERTION`, `supplier-only`). This allows analyses of *how* students fill each field, not only *whether* they do.
 
@@ -75,7 +87,13 @@ CISA 2026 defines the element as "a digital signature attributable to the SBOM a
 
 The result records each signer's algorithm, key fingerprint (SHA-256 of the RFC 7638 JWK thumbprint input) and certificate subject. bomcheck does not compare the signer with the SBOM Author: a key says nothing about a person's identity.
 
-The page can sign a BOM itself (ES256, public key embedded): each browser gets one key pair, whose private key is stored as a non-extractable key in the browser and whose fingerprint is logged. A BOM signed in one browser verifies in any browser.
+The page signs the BOM itself by default (ES256, public key embedded): each browser gets one key pair, whose private key is stored as a non-extractable key in the browser and whose fingerprint is logged. A BOM signed in one browser verifies in any browser. Signing follows these rules:
+
+1. The selected file is checked as it is first. It is signed only if it passes stages 1 and 2; otherwise the result is that of the selected file and the page says why it was not signed.
+2. Signing rewrites the file (indented JSON, signature at the end) and replaces any earlier signature, valid or not.
+3. If rewriting would change a value (a key written twice in one object, of which only the last survives, or a number that cannot be stored exactly), the file is not signed, and the page lists the lines to fix.
+4. The signed file is checked, but every line number in the result refers to the selected file.
+5. Signing and checking run in a Web Worker, so large files do not freeze the page.
 
 The verifier is tested against the JSF reference test vectors (`packages/checker/test/fixtures/jsf`) and the JCS ones (`fixtures/jcs`), and a browser-made signature was verified independently with Python's `rfc8785` and `cryptography`.
 

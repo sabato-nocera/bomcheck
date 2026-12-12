@@ -236,8 +236,10 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
     accepts: [
       'A hexadecimal digest of the right length for its algorithm in hashes[].content (64 digits for SHA-256).',
       'A made-up digest (all zeros, a repeated pattern) counts as a placeholder.',
-      'CycloneDX 1.7 offers no way to write “unknown” here (the content must be hexadecimal), so a component without a hash fails this element, hardware included.',
+      'A component with no hashes key at all fails: CISA asks you to say explicitly that the value is unknown.',
     ],
+    unknown:
+      'Write an empty list: "hashes": []. CycloneDX accepts only hexadecimal digests, so NOASSERTION cannot be written here; the empty list is how bomcheck reads “unknown” (e.g. hardware, or software whose executable you do not have). Hash Algorithm is then unknown too.',
     where: ['components[].hashes[].content'],
     example: '"hashes": [\n  { "alg": "SHA-256", "content": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }\n]',
     links: [{ label: 'CycloneDX: component hashes', url: `${CDX}components_items_hashes` }],
@@ -251,6 +253,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
       ],
     },
     accepts: ['The algorithm of a valid hash in hashes[].alg, and it must be NIST-approved: SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-384 or SHA3-512. MD5 and SHA-1 are not approved.'],
+    unknown: 'When the hash is unknown ("hashes": []), the algorithm is unknown too: nothing more to write.',
     where: ['components[].hashes[].alg'],
     example: '{ "alg": "SHA-256", "content": "…" }',
     links: [{ label: 'CycloneDX: component hashes', url: `${CDX}components_items_hashes` }],

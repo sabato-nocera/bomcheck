@@ -203,7 +203,12 @@ function hashes(c: Record<string, unknown>, path: string): [Built, Built] {
   if (c.hashes === undefined) return [missing(lv, p), missing(la, p)];
   const arr = asArray(c.hashes);
   if (!arr) return [invalid(lv, p, c.hashes, 'hashes is not a list'), invalid(la, p, c.hashes, 'hashes is not a list')];
-  if (arr.length === 0) return [empty(lv, p, arr), empty(la, p, arr)];
+  // CycloneDX accepts only hexadecimal digests, so an explicitly empty list is the way to state
+  // that the hash is unknown (CISA 2026: "the SBOM author should indicate the value is unknown").
+  if (arr.length === 0) {
+    const said = (l: string) => `${l}: declared unknown by an empty hashes list at ${p}.`;
+    return [result('declared-unknown', 'empty-list', p, [said(lv)]), result('declared-unknown', 'empty-list', p, [said(la)])];
+  }
 
   const values: Built[] = [];
   const plausible: { alg: string; path: string }[] = [];

@@ -126,10 +126,10 @@ describe('field states', () => {
   });
 
   it('distinguishes missing, empty and placeholder', async () => {
-    const r = (await checkBom(bom({ hashes: [], licenses: [{ license: { name: 'TBD' } }] }), { now: NOW }));
+    const r = (await checkBom(bom({ licenses: [{ license: { name: 'TBD' } }], authors: [] }), { now: NOW }));
     const c = comp(r);
-    expect(c.fields.producer.state).toBe('missing');
-    expect(c.fields.hashValue.state).toBe('empty');
+    expect(c.fields.producer.state).toBe('empty');
+    expect(c.fields.hashValue.state).toBe('missing');
     expect(c.fields.license.state).toBe('placeholder');
   });
 
