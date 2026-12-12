@@ -1,0 +1,16 @@
+{
+  "now": "2019-02-10T11:23:06Z",
+  "name": "Joe",
+  "id": 2200063,
+  "signature": {
+    "algorithm": "ES512",
+    "keyId": "example.com:p521",
+    "publicKey": {
+      "kty": "EC",
+      "crv": "P-521",
+      "x": "AVb-eD8V1UAzN8GWoUypQ_8xSABA4PwUZ1O_fanjLvbwpuyoniN98ljWt3y93TCrDAqe1089tLCfpJhre8M5frBs",
+      "y": "ABORvO-p61zLrGCtgqqqFcQJX_ljnoJ7iDd1IIKZSyksI8aElmtJFCRVSgCyU_P7mSmilqVVaBWhE9fqRHcQ2u_c"
+    },
+    "value": "AHin1zwiLs0ImzqVeUMMW75D0fkoEH6MobYe9ClqCQnIKaF9hzVuMudfHpawe6-isxs6QgNPdCjeJzjxIhyCXzhyAH9dmOZ8JbXhFAw9z4OVHWk-t3zeIbE9CcUmZbRkiT62X1b0CHiE3cMDC54VtiuT5IbRsjlVtxXsKa6s3rmG2Snd"
+  }
+}

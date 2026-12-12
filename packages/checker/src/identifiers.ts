@@ -42,26 +42,6 @@ export function checkCpe(value: string): CpeCheck {
 }
 
 /** The CPE part expected for a CycloneDX component type, when there is a clear one. */
-export function expectedCpePart(type: string | undefined): string | undefined {
-  switch (type) {
-    case 'device':
-      return 'h';
-    case 'operating-system':
-      return 'o';
-    case 'application':
-    case 'framework':
-    case 'library':
-    case 'container':
-    case 'platform':
-    case 'firmware':
-    case 'device-driver':
-    case 'file':
-      return 'a';
-    default:
-      return undefined;
-  }
-}
-
 export function checkSwhid(value: string): boolean {
   return /^swh:1:(cnt|dir|rel|rev|snp):[0-9a-f]{40}(;.*)?$/.test(value.trim());
 }
@@ -76,4 +56,3 @@ export function isDeviceIdentifierProperty(name: string): boolean {
   return n === 'cdx:device:sku' || n === 'cdx:device:serialNumber' || n.startsWith('cdx:device:gs1:');
 }
 
-export const PART_NUMBER_PROPERTY = 'bomcheck:part-number';

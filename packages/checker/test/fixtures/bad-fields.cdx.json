@@ -20,7 +20,7 @@
       "manufacturer": { "url": ["https://example.com"] },
       "cpe": "cpe:2.3:a:aosong:dht22:*:*:*:*:*:*:*:*",
       "licenses": [],
-      "properties": [{ "name": "bomcheck:unknwon", "value": "hashes" }, { "name": "bomcheck:unknown", "value": "hash value" }]
+      "properties": [{ "name": "cdx:device:sku", "value": "" }]
     },
     {
       "type": "library", "name": "flask", "isExternal": true, "versionRange": ">=2.0",

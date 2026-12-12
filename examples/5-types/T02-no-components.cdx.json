@@ -26,28 +26,25 @@
       }
     ],
     "component": {
-      "type": "device",
-      "bom-ref": "thermostat",
-      "name": "Smart Thermostat",
+      "type": "firmware",
+      "bom-ref": "fw",
+      "name": "thermostat-firmware",
       "version": "1.0.0",
       "manufacturer": {
         "name": "Team Thermo"
       },
+      "purl": "pkg:generic/thermostat-firmware@1.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6ac27c37487d59e98ee1fa6e6b15ee3d9b859613770ab6c299912fb4cd4dd019"
+        }
+      ],
       "licenses": [
         {
           "license": {
-            "name": "NOASSERTION"
+            "id": "MIT"
           }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:part-number",
-          "value": "ST-2026-01"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: assembled device, no single executable artifact"
         }
       ]
     }
@@ -55,7 +52,7 @@
   "components": [],
   "dependencies": [
     {
-      "ref": "thermostat",
+      "ref": "fw",
       "dependsOn": []
     }
   ],
@@ -63,8 +60,17 @@
     {
       "aggregate": "complete",
       "assemblies": [
-        "thermostat"
+        "fw"
       ]
     }
-  ]
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKey": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "UTc3KrBHyq5SmVCsAbUFO5nwpqXaQ7nVZp7zmOeaqpI"
+    },
+    "value": "RUEezJ_M508bdUud11tApyQpIjH2OxuQzv2AgAwMIeYUoArufRtYyXe9vKa8PEmTeobYli_OPAM0mNKLGDXYBg"
+  }
 }

@@ -27,9 +27,9 @@
     ],
     "component": {
       "type": "device",
-      "bom-ref": "thermostat",
-      "name": "Smart Thermostat",
-      "version": "1.0.0",
+      "bom-ref": "board",
+      "name": "thermostat-board",
+      "version": "rev A",
       "manufacturer": {
         "name": "Team Thermo"
       },
@@ -42,12 +42,8 @@
       ],
       "properties": [
         {
-          "name": "bomcheck:part-number",
-          "value": "ST-2026-01"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: assembled device, no single executable artifact"
+          "name": "cdx:device:sku",
+          "value": "ST-BOARD-A"
         }
       ]
     }
@@ -68,12 +64,6 @@
             "name": "NOASSERTION"
           }
         }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: hardware part"
-        }
       ]
     },
     {
@@ -91,50 +81,12 @@
             "name": "NOASSERTION"
           }
         }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: hardware part"
-        }
-      ]
-    },
-    {
-      "type": "device",
-      "bom-ref": "pcb",
-      "name": "thermostat-pcb",
-      "version": "rev A",
-      "manufacturer": {
-        "name": "Team Thermo"
-      },
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:part-number",
-          "value": "PCB-ST-01-A"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: hardware part"
-        }
       ]
     }
   ],
   "dependencies": [
     {
-      "ref": "thermostat",
-      "dependsOn": [
-        "pcb"
-      ]
-    },
-    {
-      "ref": "pcb",
+      "ref": "board",
       "dependsOn": [
         "mcu",
         "bme280"
@@ -153,8 +105,17 @@
     {
       "aggregate": "complete",
       "assemblies": [
-        "thermostat"
+        "board"
       ]
     }
-  ]
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKey": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "UTc3KrBHyq5SmVCsAbUFO5nwpqXaQ7nVZp7zmOeaqpI"
+    },
+    "value": "gZsWdKrGMHAiv_wa3TKkNTgggHFWyDcc1ZWHfCJWgEZff3F14OP0VS5ijh76_HDWSDMWBF7ImybI88a43QRBAQ"
+  }
 }

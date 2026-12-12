@@ -1,0 +1,16 @@
+{
+  "mySignedData": "something",
+  "myUnsignedData": "something else",
+  "signature": {
+    "chain": [{
+      "algorithm": "ES256",
+      "keyId": "example.com:p256",
+      "value": "kuJToc4j6FLgX9rx4-l8bnicwXh3TTJW9Lc6zIsFH-Ms3Pxvn5VYrDGGzy77MFDWHJP68ozXtWSR4LZLmquXpA"
+    },{
+      "algorithm": "RS256",
+      "keyId": "example.com:r2048",
+      "value": "b_K5iDp12p0lpEpJZ4wqSL58cnd6X_7K0_pQuJfP7xvEGmAP_io_f5ec1j6rBzSYMnCSZZp6pADqZlnJtJGWDKVRcTDfVz8nKA8zcc4m3WmGTG9csJyexwom4fq1Ww9KmOV4Ujzcg2jzBdCuELr-Mep6IPu2sGa_nkSCSTPACGkCn9Ry1csmhg-e3Kx7fraXe0gnc7O_jEdpicHDFGHruZtVZ1yskBXyYU4X4V4Q26TOPALhs33VBhtNK0jTQEuQBu0uW7y0yCwleXF3zd88Nt59kkG9nvw5zHQHKgiAT7GxXo9sElcFQiygw4A1Mjoby4OY2qKWLze6QA2C9oVIsg"
+    }],
+    "excludes": ["myUnsignedData"]
+  }
+}

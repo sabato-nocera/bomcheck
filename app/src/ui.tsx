@@ -1,10 +1,10 @@
-import type { FieldState } from '@bomcheck/checker/meta';
-import type { ReactNode } from 'react';
+import { CISA_DOCUMENT, GUIDE, type ElementId, type FieldState } from '@bomcheck/checker/meta';
+import { useState, type ReactNode } from 'react';
+import { track } from './track';
 
 export const STATE_INFO: Record<FieldState, { symbol: string; label: string; tone: 'good' | 'warning' | 'neutral' | 'serious' | 'critical' }> = {
   'asserted': { symbol: '✓', label: 'asserted', tone: 'good' },
   'declared-unknown': { symbol: '?', label: 'declared unknown', tone: 'warning' },
-  'declared-withheld': { symbol: 'W', label: 'declared withheld', tone: 'warning' },
   'declared-not-applicable': { symbol: 'N/A', label: 'declared not applicable', tone: 'neutral' },
   'placeholder': { symbol: 'P', label: 'placeholder', tone: 'serious' },
   'invalid': { symbol: '✗', label: 'invalid', tone: 'serious' },
@@ -25,11 +25,10 @@ export function StatePill({ state, long = false }: { state: FieldState; long?: b
 /** What each field state means, and whether it satisfies CISA 2026. */
 export const STATE_MEANING: Record<FieldState, string> = {
   'asserted': 'a usable value is given. Satisfies CISA.',
-  'declared-unknown': 'the value is explicitly declared unknown (NOASSERTION, UNKNOWN, a bomcheck:unknown property, or an incomplete composition). Satisfies CISA.',
-  'declared-withheld': 'the value is explicitly declared withheld (a bomcheck:withheld property). Satisfies CISA.',
-  'declared-not-applicable': 'the value is declared not applicable (NONE or a bomcheck:not-applicable property). CISA has no such option, so it does not satisfy CISA.',
+  'declared-unknown': 'the value is explicitly declared unknown with NOASSERTION or UNKNOWN (for dependencies: an incomplete or unknown aggregate in compositions). CISA asks authors to say when information is unknown, so this satisfies CISA.',
+  'declared-not-applicable': 'the value is declared not applicable with NONE. CISA has no such option, so it does not satisfy CISA.',
   'placeholder': 'a filler value is given instead of data (e.g. TBD, N/A, latest, an all-zero digest). Does not satisfy CISA.',
-  'invalid': 'a value is given but is not acceptable (e.g. a malformed PURL or CPE, a non-SPDX licence without URL or text, a hash algorithm not approved by NIST). Does not satisfy CISA.',
+  'invalid': 'a value is given but is not acceptable (e.g. a malformed PURL or CPE, a non-SPDX licence without URL or text, a hash algorithm not approved by NIST, a signature that cannot be verified). Does not satisfy CISA.',
   'empty': 'the field is present but empty. Does not satisfy CISA.',
   'missing': 'the field is not given at all. Does not satisfy CISA.',
 };
@@ -50,8 +49,8 @@ export function StateLegend() {
 /** Full legend: symbol, name and meaning of each state, plus the other terms used in the result. */
 export function StateKey() {
   return (
-    <details className="key" open>
-      <summary>Legend</summary>
+    <details className="key" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track('legend_opened')}>
+      <summary>Legend: what the states, scores and terms mean</summary>
       <table className="key-table">
         <tbody>
           {(Object.keys(STATE_INFO) as FieldState[]).map((s) => (
@@ -66,19 +65,19 @@ export function StateKey() {
             <td>
               <strong>Given as</strong>
             </td>
-            <td>where or how the value was found, e.g. purl, cpe, spdx-id, expression, name+url, marker:unknown, supplier-only.</td>
+            <td>where or how the value was found, e.g. purl, cpe, spdx-id, expression, name+url, sentinel:NOASSERTION, supplier-only, jsf:verified.</td>
           </tr>
           <tr>
             <td>
               <strong>Satisfied</strong>
             </td>
-            <td>items in a state that satisfies CISA (asserted, declared unknown, declared withheld), out of all items.</td>
+            <td>items in a state that satisfies CISA (asserted or declared unknown), out of all items.</td>
           </tr>
           <tr>
             <td>
               <strong>CISA compliance</strong>
             </td>
-            <td>for each CISA element, the share of items that satisfy it, averaged over the elements (0–100). The SBOM Author Signature is not counted.</td>
+            <td>for each of the 17 CISA 2026 elements, the share of items that satisfy it, averaged over the elements (0–100).</td>
           </tr>
           <tr>
             <td>
@@ -88,13 +87,105 @@ export function StateKey() {
           </tr>
           <tr>
             <td>
-              <strong>Notes</strong>
+              <strong>Compliant</strong>
             </td>
-            <td>findings that do not change a field's state: [error], [warning] or [info].</td>
+            <td>the file conforms to CycloneDX 1.7, lists components, and every element is satisfied for the document and for every component.</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Why and how</strong>
+            </td>
+            <td>
+              the CISA 2026 text for the element, what bomcheck accepts, where the value goes in CycloneDX 1.7 JSON, and an example.
+            </td>
           </tr>
         </tbody>
       </table>
     </details>
+  );
+}
+
+/** Drop the element name the checker puts in front of each message. */
+export function cleanMessage(message: string, label: string): string {
+  let m = message;
+  if (m.startsWith(`${label}: `)) m = m.slice(label.length + 2);
+  else if (m.startsWith(`${label} at `)) m = `At ${m.slice(label.length + 4)}`;
+  return m.charAt(0).toUpperCase() + m.slice(1);
+}
+
+/** CISA 2026 text, what bomcheck accepts, where the value goes, an example and links. */
+export function GuidePanel({ id }: { id: ElementId }) {
+  const g = GUIDE[id];
+  return (
+    <div className="guide">
+      <blockquote className="cisa">
+        <p>
+          <strong>CISA 2026 definition:</strong> “{g.cisa.definition}”
+        </p>
+        {g.cisa.text.map((t, i) => (
+          <p key={i}>“{t}”</p>
+        ))}
+        <footer className="small muted">
+          <a href={CISA_DOCUMENT.url} target="_blank" rel="noreferrer">
+            {CISA_DOCUMENT.title}
+          </a>
+          , page {g.cisa.page}
+        </footer>
+      </blockquote>
+      <h4>What bomcheck accepts</h4>
+      <ul>
+        {g.accepts.map((a, i) => (
+          <li key={i}>{a}</li>
+        ))}
+      </ul>
+      {g.unknown && (
+        <p>
+          <strong>Value unknown?</strong> {g.unknown}
+        </p>
+      )}
+      <h4>Where it goes in your CycloneDX file</h4>
+      <ul className="mono-list">
+        {g.where.map((w, i) => (
+          <li key={i}>
+            <code>{w}</code>
+          </li>
+        ))}
+      </ul>
+      <h4>Example</h4>
+      <pre>
+        <code>{g.example}</code>
+      </pre>
+      <p className="small">
+        {g.links.map((l, i) => (
+          <span key={i}>
+            {i > 0 && ' · '}
+            <a href={l.url} target="_blank" rel="noreferrer">
+              {l.label}
+            </a>
+          </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
+/** A "Why and how" button that opens the guide for one element. */
+export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId; checkSeq?: number; satisfied?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="guide-toggle">
+      <button
+        className="link"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          if (!open) track('guide_opened', { check: checkSeq, element: id });
+        }}
+      >
+        {open ? 'Hide' : satisfied ? 'Why and how' : 'Why and how to fix'}
+      </button>
+      {open && <GuidePanel id={id} />}
+    </div>
   );
 }
 

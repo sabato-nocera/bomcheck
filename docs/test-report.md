@@ -2,6 +2,10 @@
 
 This report covers rules version `cisa2026-cdx1.7-r3`, tested on 11 December 2026.
 
+> **Changed since this report (r5).** The SBOM Author Signature is now scored and verified cryptographically (JSF + JCS, Web Crypto); the verifier passes the 64 JSF reference vectors and the JCS reference vectors (`packages/checker/test/signature.test.ts`), and a signature made in the browser was verified independently with Python's `rfc8785` and `cryptography`. Stage 3 no longer reports findings outside the 17 elements (unreachable components, duplicates, missing target, no compositions). Commit hashes in `pedigree.commits[].uid` count as identifiers. The example suite has 125 frames, all signed with Ed25519 unless the frame is about the signature.
+>
+> **Changed in r4.** bomcheck no longer has conventions of its own: the `bomcheck:unknown`, `bomcheck:withheld` and `bomcheck:not-applicable` properties, the `bomcheck:part-number` identifier and the "declared withheld" state were removed. The notes not grounded in CISA were removed too (PURL/version and CPE/type mismatches, deprecated SPDX ids, reserved domains). The rows below about markers and part numbers describe r3. In r4, those components fail the corresponding fields, as they do in sbom-tools. The example suite now has 117 frames.
+
 bomcheck was checked against independent tools wherever one exists:
 - **CycloneDX standard (stages 1–2)**: two other JSON Schema validators, including the official CycloneDX library, plus the official JSON Schema test suite.
 - **CISA 2026 data fields (stage 3)**: sbom-tools.

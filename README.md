@@ -11,19 +11,23 @@ Everything runs in the student's browser. There is no server, no account and not
 
 The page is published at <https://sabato-nocera.github.io/bomcheck/>. The rules are described in [docs/rules.md](docs/rules.md), and how bomcheck was tested in [docs/test-report.md](docs/test-report.md).
 
-The [examples](examples) folder holds 122 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
+The [examples](examples) folder holds 125 example BOMs, built by category partition over the CycloneDX 1.7 standard and the CISA 2026 data fields. They range from malformed JSON to compliant BOMs. [examples/README.md](examples/README.md) explains them, and `examples/catalog.csv` gives each file's expected and actual outcome.
 
 ## What students get
 
 - **The result**:
   - both scores (CISA compliance and information completeness) and the Compliant badge
+  - a "To fix" list: every CISA element that is not satisfied, with the components concerned and what was found
+  - for every element, a "Why and how" panel: the CISA 2026 text, what bomcheck accepts, where the value goes in CycloneDX 1.7 JSON, and an example
   - the schema errors with line numbers
   - the state of every CISA field for the document and for every component
-  - neutral diagnostics
-- **A ZIP to hand in**, one per check, containing:
+- **Signing**: a checkbox signs the BOM with the browser's own key before checking (SBOM Author Signature; see [docs/rules.md](docs/rules.md)). The signed file can be verified in any browser.
+- **A ZIP, downloaded automatically after every check** (and again on request), containing:
   - the BOM exactly as checked
   - `result.json`: the full result they saw
   - `log.json`: the browser's log
+  - `versions/`: every distinct BOM checked in that browser, so each earlier version can be recovered
+- **"Your checks in this browser"**: every check with its note, scores and SHA-256, and a button to download that version's BOM.
 
 Students keep the ZIP and hand it in themselves.
 
@@ -31,13 +35,15 @@ Students keep the ZIP and hand it in themselves.
 
 The browser keeps a log in its own storage (IndexedDB) for this site. It records:
 
-- **Every check**: time, file name, size, SHA-256, the note, both scores, the badge, the field states per element and per component type, and the rules version.
+- **Every check**: time, file name, size, SHA-256 of the BOM as checked, the student's note, both scores, the badge, the field states per element and per component type, the signing key's fingerprint, and the rules version. When bomcheck signed the file, the entry also has the original file name and SHA-256.
+- **The BOM versions**: each distinct BOM is stored once (compressed), keyed by its SHA-256, which links it to its check entries.
+- **The signing key**: created on first use; its fingerprint and public key are logged (`signing_key_created`). The private key cannot be read out of the browser.
 - **Interaction events**:
   - page opened, shown or hidden, plus a heartbeat every minute while visible
-  - file selected
-  - filters changed and components opened
+  - file selected (picker or drag and drop), signing option changed
+  - filters changed, components opened, legend and "Why and how" panels opened
   - errors
-  - ZIP downloads
+  - ZIP and version downloads
 
 The page never clears the log. Clearing the browser's site data starts a new log, whose first entry records when it began. Each browser has its own log, so a student who uses two computers hands in two different logs. In a private window the log lasts only until the window closes, and the page warns about this.
 
@@ -57,7 +63,7 @@ The `deploy-app` workflow builds the page and publishes it on GitHub Pages on ev
 
 ```sh
 npm install          # also downloads the CycloneDX 1.7 schemas and verifies their checksums
-npm test             # checker tests, including the 122 example BOMs in examples/
+npm test             # checker tests, including the 125 example BOMs in examples/
 npm -w packages/checker run examples -- ../../examples   # regenerate examples/ after changing the frames or the rules
 npm run build        # the web page, in app/dist
 npm -w app run dev   # local dev server

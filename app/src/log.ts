@@ -52,10 +52,14 @@ const done = <T>(req: IDBRequest<T>) =>
 function openDb(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      // Version 2 adds the stored BOM versions and the signing key.
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
-        req.result.createObjectStore('entries', { keyPath: 'seq' });
-        req.result.createObjectStore('meta', { keyPath: 'id' });
+        const names = req.result.objectStoreNames;
+        if (!names.contains('entries')) req.result.createObjectStore('entries', { keyPath: 'seq' });
+        if (!names.contains('meta')) req.result.createObjectStore('meta', { keyPath: 'id' });
+        if (!names.contains('versions')) req.result.createObjectStore('versions', { keyPath: 'sha256' });
+        if (!names.contains('keys')) req.result.createObjectStore('keys', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -70,7 +74,10 @@ let dbPromise: Promise<IDBDatabase | null> | undefined;
 const db = () => (dbPromise ??= openDb());
 
 // Fallback when IndexedDB is unavailable (some private windows): this page visit only.
-const memory: { meta?: Meta; entries: LogEntry[] } = { entries: [] };
+const memory: { meta?: Meta; entries: LogEntry[]; versions: Map<string, StoredVersion>; key?: StoredKey } = {
+  entries: [],
+  versions: new Map(),
+};
 
 export async function isPersistent(): Promise<boolean> {
   return (await db()) !== null;
@@ -169,4 +176,104 @@ export async function logStatus(): Promise<{ startedAt?: string; checks: number;
   const meta = await getMeta(d);
   const entries = await allEntries();
   return { startedAt: meta?.startedAt, checks: entries.filter((e) => e.kind === 'check').length, persistent: d !== null };
+}
+
+// ---------------------------------------------------------------- BOM versions
+// Every distinct BOM that was checked is kept (gzip-compressed when the browser can), keyed by
+// its SHA-256, so any version can be downloaded again. "check" log entries carry the same hash.
+
+export interface StoredVersion {
+  sha256: string;
+  name: string;
+  size: number;
+  firstSeen: string;
+  gzip: boolean;
+  data: Blob;
+}
+
+async function gzip(bytes: Uint8Array): Promise<{ data: Blob; gzip: boolean }> {
+  const plain = new Blob([bytes as BlobPart]);
+  if (typeof CompressionStream === 'undefined') return { data: plain, gzip: false };
+  try {
+    const data = await new Response(plain.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    return { data, gzip: true };
+  } catch {
+    return { data: plain, gzip: false };
+  }
+}
+
+async function gunzip(v: StoredVersion): Promise<Uint8Array> {
+  const stream = v.gzip ? v.data.stream().pipeThrough(new DecompressionStream('gzip')) : v.data.stream();
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Keep a copy of a checked BOM (once per distinct content). */
+export async function saveVersion(sha256: string, name: string, bytes: Uint8Array): Promise<void> {
+  const d = await db();
+  if (!d) {
+    if (!memory.versions.has(sha256)) memory.versions.set(sha256, { sha256, name, size: bytes.length, firstSeen: new Date().toISOString(), ...(await gzip(bytes)) });
+    return;
+  }
+  const existing = await done(d.transaction('versions').objectStore('versions').get(sha256));
+  if (existing) return;
+  const v: StoredVersion = { sha256, name, size: bytes.length, firstSeen: new Date().toISOString(), ...(await gzip(bytes)) };
+  const tx = d.transaction('versions', 'readwrite');
+  tx.objectStore('versions').put(v);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export async function allVersions(): Promise<StoredVersion[]> {
+  const d = await db();
+  const list = d ? ((await done(d.transaction('versions').objectStore('versions').getAll())) as StoredVersion[]) : [...memory.versions.values()];
+  return list.sort((a, b) => a.firstSeen.localeCompare(b.firstSeen));
+}
+
+export async function versionBytes(sha256: string): Promise<{ name: string; bytes: Uint8Array } | null> {
+  const d = await db();
+  const v = d ? ((await done(d.transaction('versions').objectStore('versions').get(sha256))) as StoredVersion | undefined) : memory.versions.get(sha256);
+  return v ? { name: v.name, bytes: await gunzip(v) } : null;
+}
+
+// ---------------------------------------------------------------- signing key
+// One ECDSA P-256 key pair per browser. The private key is stored as a non-extractable
+// CryptoKey: the page can sign with it but nobody can read it out.
+
+export interface StoredKey {
+  id: 'signing';
+  privateKey: CryptoKey;
+  publicJwk: JsonWebKey;
+  fingerprint: string;
+  createdAt: string;
+}
+
+export async function loadSigningKey(): Promise<StoredKey | null> {
+  const d = await db();
+  if (!d) return memory.key ?? null;
+  return ((await done(d.transaction('keys').objectStore('keys').get('signing'))) as StoredKey | undefined) ?? null;
+}
+
+/** The browser's signing key, created (and recorded in the log) on first use. */
+export async function signingKey(create: (now: string) => Promise<StoredKey>): Promise<StoredKey> {
+  return exclusive(async () => {
+    const d = await db();
+    const existing = await loadSigningKey();
+    if (existing) return existing;
+    const key = await create(new Date().toISOString());
+    if (!d) memory.key = key;
+    else {
+      const tx = d.transaction('keys', 'readwrite');
+      tx.objectStore('keys').put(key);
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    await ensureStarted(d);
+    await write(d, 'signing_key_created', { algorithm: 'ES256', fingerprint: key.fingerprint, publicKey: key.publicJwk });
+    return key;
+  });
 }

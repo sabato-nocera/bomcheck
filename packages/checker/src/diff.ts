@@ -30,9 +30,8 @@ const ORDER: Record<FieldState, number> = {
   'placeholder': 2,
   'invalid': 3,
   'declared-not-applicable': 4,
-  'declared-withheld': 5,
-  'declared-unknown': 6,
-  'asserted': 7,
+  'declared-unknown': 5,
+  'asserted': 6,
 };
 
 /** Key that survives regenerated bom-refs: type and name, numbered when repeated. */

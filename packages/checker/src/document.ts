@@ -1,12 +1,12 @@
 // Document-level CISA 2026 data fields: SBOM Author, SBOM Author Signature, SBOM Data Format
 // Name and Version, SBOM Generation Context, SBOM Timestamp, SBOM Tool Name and Version,
 // SBOM Version. Ported from sbom-tools (MIT) and sbomqs (Apache-2.0); see NOTICE.
-import type { Diagnostic, DocumentElementId } from './types.js';
+import type { DocumentElementId, SignatureInfo } from './types.js';
 import type { Built } from './field.js';
-import { asArray, asObject, asString, isBlank, q, usesReservedDomain } from './text.js';
-import { best, empty, invalid, missing, result, textState, withMarker } from './field.js';
-import { documentMarkers } from './markers.js';
+import { asArray, asObject, asString, isBlank, q } from './text.js';
+import { best, empty, invalid, missing, result, textState } from './field.js';
 import { DOCUMENT_LABELS, REQUIRED_SPEC_VERSION } from './meta.js';
+import { shortFingerprint, verifyBomSignature } from './signature.js';
 
 export { DOCUMENT_LABELS, REQUIRED_SPEC_VERSION };
 
@@ -46,8 +46,8 @@ function tools(meta: Record<string, unknown> | undefined): { list: Tool[]; prese
 export function checkDocument(
   bom: Record<string, unknown>,
   now: Date,
-): { fields: Record<DocumentElementId, Built>; diagnostics: Diagnostic[] } {
-  const { markers, diagnostics } = documentMarkers(bom);
+  signature: Built,
+): { fields: Record<DocumentElementId, Built> } {
   const meta = asObject(bom.metadata);
   const L = DOCUMENT_LABELS;
 
@@ -59,10 +59,6 @@ export function checkDocument(
     if (o?.name !== undefined) authorCands.push(textState(L.sbomAuthor, `${p}.name`, o.name, 'metadata.authors'));
     else if (o && !isBlank(o)) authorCands.push(invalid(L.sbomAuthor, p, a, 'the author has no name', 'author-without-name'));
     else authorCands.push(empty(L.sbomAuthor, p, a));
-    const email = asString(o?.email);
-    if (email && usesReservedDomain(email)) {
-      diagnostics.push({ severity: 'warning', code: 'reserved-domain', message: `${L.sbomAuthor}: ${q(email)} uses a reserved documentation domain.`, path: p });
-    }
   });
   if (Array.isArray(meta?.authors) && meta.authors.length === 0) authorCands.push(empty(L.sbomAuthor, 'metadata.authors', []));
   const manufacturer = asObject(meta?.manufacturer);
@@ -86,17 +82,6 @@ export function checkDocument(
         : 'Neither metadata.authors nor metadata.manufacturer is present.';
     author = missing(L.sbomAuthor, 'metadata.authors', t.list.length ? 'tools-only' : 'absent', sentence);
   }
-
-  // SBOM Author Signature (presence only; not verified).
-  let signature: Built;
-  const sig = asObject(bom.signature);
-  if (bom.signature === undefined) signature = missing(L.sbomAuthorSignature, 'signature');
-  else if (!sig || isBlank(sig)) signature = empty(L.sbomAuthorSignature, 'signature', bom.signature);
-  else if (asString(sig.value) || asArray(sig.signers)?.length || asArray(sig.chain)?.length) {
-    signature = result('asserted', sig.value ? 'jsf' : sig.signers ? 'jsf:signers' : 'jsf:chain', 'signature', [
-      `${L.sbomAuthorSignature}: a JSF signature is present; it is not cryptographically verified.`,
-    ], asString(sig.algorithm));
-  } else signature = invalid(L.sbomAuthorSignature, 'signature', sig, 'the signature has no value, signers or chain');
 
   // SBOM Data Format Name / Version.
   const bomFormat = bom.bomFormat;
@@ -191,15 +176,56 @@ export function checkDocument(
   }
 
   const fields: Record<DocumentElementId, Built> = {
-    sbomAuthor: withMarker(author, markers.sbomAuthor, L.sbomAuthor),
-    sbomAuthorSignature: withMarker(signature, markers.sbomAuthorSignature, L.sbomAuthorSignature),
-    dataFormatName: withMarker(formatName, markers.dataFormatName, L.dataFormatName),
-    dataFormatVersion: withMarker(formatVersion, markers.dataFormatVersion, L.dataFormatVersion),
-    generationContext: withMarker(generation, markers.generationContext, L.generationContext),
-    timestamp: withMarker(timestamp, markers.timestamp, L.timestamp),
-    toolName: withMarker(toolName, markers.toolName, L.toolName),
-    toolVersion: withMarker(toolVersion, markers.toolVersion, L.toolVersion),
-    sbomVersion: withMarker(sbomVersion, markers.sbomVersion, L.sbomVersion),
+    sbomAuthor: author,
+    sbomAuthorSignature: signature,
+    dataFormatName: formatName,
+    dataFormatVersion: formatVersion,
+    generationContext: generation,
+    timestamp: timestamp,
+    toolName: toolName,
+    toolVersion: toolVersion,
+    sbomVersion: sbomVersion,
   };
-  return { fields, diagnostics };
+  return { fields };
+}
+
+/**
+ * SBOM Author Signature: the top-level JSF signature of the BOM. It passes only when every
+ * signature uses an approved algorithm, carries its public key or certificate, and verifies.
+ */
+export async function checkSignature(bom: Record<string, unknown>): Promise<{ field: Built; info: SignatureInfo | null }> {
+  const L = DOCUMENT_LABELS.sbomAuthorSignature;
+  if (bom.signature === undefined) {
+    return { field: missing(L, 'signature', 'absent', 'There is no signature object at the top level of the BOM.'), info: null };
+  }
+  const sig = asObject(bom.signature);
+  if (!sig || isBlank(sig) || (Array.isArray(sig.signers) && sig.signers.length === 0) || (Array.isArray(sig.chain) && sig.chain.length === 0)) {
+    return { field: empty(L, 'signature', bom.signature), info: null };
+  }
+  const report = await verifyBomSignature(bom);
+  const info: SignatureInfo = {
+    form: report.form,
+    signers: report.checks.map((c) => ({
+      ok: c.ok,
+      verifiable: c.verifiable,
+      algorithm: c.algorithm,
+      fingerprint: c.fingerprint,
+      subject: c.subject,
+      problem: c.problem,
+    })),
+  };
+  const where = (i: number) => (report.form === 'single' ? 'signature' : `signature.${report.form}[${i}]`);
+  const describeKey = (c: (typeof report.checks)[number]) =>
+    [c.algorithm, c.fingerprint ? `key ${shortFingerprint(c.fingerprint)}` : '', c.subject ? `certificate ${c.subject}` : ''].filter(Boolean).join(' · ');
+  const failed = report.checks.map((c, i) => ({ c, i })).filter(({ c }) => !c.ok);
+  if (failed.length === 0) {
+    const form = report.form === 'single' ? 'jsf:verified' : `jsf:${report.form}:verified`;
+    return { field: result('asserted', form, 'signature', [], report.checks.map(describeKey).join('; ')), info };
+  }
+  const first = failed[0]!;
+  const msg = (c: (typeof report.checks)[number], i: number) => `${L} at ${where(i)}: ${c.problem ?? 'the signature is not valid'}.`;
+  const out = result('invalid', first.c.verifiable ? 'jsf:invalid' : 'jsf:not-verifiable', where(first.i), failed.map(({ c, i }) => msg(c, i)));
+  const val = report.checks.map(describeKey).filter(Boolean).join('; ');
+  if (val) out.value = val;
+  return { field: out, info };
 }

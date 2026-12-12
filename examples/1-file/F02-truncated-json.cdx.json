@@ -26,34 +26,6 @@
       }
     ],
     "component": {
-      "type": "device",
-      "bom-ref": "thermostat",
-      "name": "Smart Thermostat",
-      "version": "1.0.0",
-      "manufacturer": {
-        "name": "Team Thermo"
-      },
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:part-number",
-          "value": "ST-2026-01"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: assembled device, no single executable artifact"
-        }
-      ]
-    }
-  },
-  "components": [
-    {
       "type": "firmware",
       "bom-ref": "fw",
       "name": "thermostat-firmware",
@@ -65,4 +37,30 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6ac27c37487d59e98ee1fa6e6b15ee3d9b859
+          "content": "6ac27c37487d59e98ee1fa6e6b15ee3d9b859613770ab6c299912fb4cd4dd019"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "type": "operating-system",
+      "bom-ref": "freertos",
+      "name": "FreeRTOS-Kernel",
+      "version": "11.1.0",
+      "manufacturer": {
+        "name": "Amazon Web Services"
+      },
+      "purl": "pkg:github/freertos/freertos-kernel@11.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d7d33bb3e3be1aeb981c60afe5bd99d02e69c364e670576c70aba7615e0f3171"
+   

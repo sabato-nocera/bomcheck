@@ -1,0 +1,26 @@
+{
+  "now": "2019-02-10T11:23:06Z",
+  "name": "Joe",
+  "id": 2200063,
+  "signature": {
+    "chain": [{
+      "algorithm": "ES256",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "6BKxpty8cI-exDzCkh-goU6dXq3MbcY0cd1LaAxiNrU",
+        "y": "mCbcvUzm44j3Lt2b5BPyQloQ91tf2D2V-gzeUxWaUdg"
+      },
+      "value": "k3AUg_hB8bOWHWODKbOaV_n_QJZw53G-wQvpQoLqyjwggHkZOQVAE-1PWX23JXz8PfTOuDD8KHj_BpyALvNXMw"
+    },{
+      "algorithm": "ES384",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "o4lIdIXzdJro4jU9g-2q-__i5WcutpJaWwOeSgKL8x6nxKWOPD5rH-POQhJ79l6t",
+        "y": "MLnyLIGdTO2feJkCW3rWWKG3elhi1Zmbp068Ejb_1LuI-2cNQsRUqb16TfK588_N"
+      },
+      "value": "7bj5hZtIAplgp5-LkCENoprttF_HZRTOUe-RxhkhFepHTSzHTIE2jy0PSAqu4NPzQ6ajxw1AIjtZIIprB2gmcTMi6exaSkuPyJrhwuQL87ICtBDKuRNG2THKTuRrTWeb"
+    }]
+  }
+}

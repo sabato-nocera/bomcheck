@@ -1,0 +1,32 @@
+{
+  "mySignedData": "something",
+  "myUnsignedData": "something else",
+  "signature": {
+    "chain": [{
+      "algorithm": "ES256",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "6BKxpty8cI-exDzCkh-goU6dXq3MbcY0cd1LaAxiNrU",
+        "y": "mCbcvUzm44j3Lt2b5BPyQloQ91tf2D2V-gzeUxWaUdg"
+      },
+      "otherExt": "Cool Stuff",
+      "https://example.com/extension": {
+        "life-is-great": true
+      },
+      "value": "K-CxTM6njC1RY6no9Qz_Fmj4zFNfyOb4_9YOESIl5LhFA4Hf8bTcmWjmgkzcRAGlPcawK7uFGD8l9LzaZC0KWA"
+    },{
+      "algorithm": "ES384",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "o4lIdIXzdJro4jU9g-2q-__i5WcutpJaWwOeSgKL8x6nxKWOPD5rH-POQhJ79l6t",
+        "y": "MLnyLIGdTO2feJkCW3rWWKG3elhi1Zmbp068Ejb_1LuI-2cNQsRUqb16TfK588_N"
+      },
+      "otherExt": "Other Data",
+      "value": "YrpcW7QYqI9N4Qfoft5mK6BLxdWuQ9gYlT9h46r9SMyA5rYQUnXWiI1d9yv6gwDW-w-RqvmbWlsos7jQYLROOwvks8EGCmT5OSpVJxz9TZRq6hlHxCETJW-RnQ9YkrIY"
+    }],
+    "extensions": ["otherExt", "https://example.com/extension"],
+    "excludes": ["myUnsignedData"]
+  }
+}

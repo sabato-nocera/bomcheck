@@ -9,7 +9,7 @@ export type { ResultDiff, FieldChange } from './diff.js';
 
 export const BOMCHECK_VERSION = '0.1.0';
 /** Bump when a rule changes, so stored results can be told apart. */
-export const RULES_VERSION = 'cisa2026-cdx1.7-r3';
+export const RULES_VERSION = 'cisa2026-cdx1.7-r5';
 export const REQUIRED_SPEC_VERSION = '1.7';
 
 export const DOCUMENT_LABELS: Record<DocumentElementId, string> = {
@@ -58,8 +58,8 @@ export const COMPONENT_ELEMENTS: ComponentElementId[] = [
   'dependencies',
 ];
 
-/** The signature is reported but not scored (required by CISA, not by the course). */
-export const UNSCORED: ReadonlySet<string> = new Set(['sbomAuthorSignature']);
+/** Elements reported but not scored. Empty: every CISA 2026 element counts. */
+export const UNSCORED: ReadonlySet<string> = new Set();
 
 /** hardware = device; ai = machine-learning-model and data; software = every other type. */
 export function categoryOf(type: string | undefined): Category {
@@ -68,3 +68,5 @@ export function categoryOf(type: string | undefined): Category {
   if (type === 'machine-learning-model' || type === 'data') return 'ai';
   return 'software';
 }
+export { GUIDE, CISA_DOCUMENT } from './guide.js';
+export type { ElementGuide } from './guide.js';

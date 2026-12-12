@@ -6,20 +6,11 @@
 // of CISA 2026 documented in docs/rules.md.
 import type { Category, ComponentElementId, ComponentResult, Diagnostic } from './types.js';
 import type { Built } from './field.js';
-import { asArray, asObject, asString, isBlank, isPlaceholder, q, sentinelOf, usesReservedDomain } from './text.js';
-import { best, empty, invalid, missing, placeholder, result, sentinelResult, textState, withMarker } from './field.js';
-import { componentMarkers } from './markers.js';
-import {
-  checkCpe,
-  checkOmnibor,
-  checkPurl,
-  checkSwhid,
-  expectedCpePart,
-  isDeviceIdentifierProperty,
-  PART_NUMBER_PROPERTY,
-} from './identifiers.js';
+import { asArray, asObject, asString, isBlank, isPlaceholder, q, sentinelOf } from './text.js';
+import { best, empty, invalid, missing, placeholder, result, sentinelResult, textState } from './field.js';
+import { checkCpe, checkOmnibor, checkPurl, checkSwhid, isDeviceIdentifierProperty } from './identifiers.js';
 import { fabricatedDigest, NIST_APPROVED, plausibleDigest } from './hashes.js';
-import { checkExpression, isDeprecatedSpdxId, isSpdxId } from './licenses.js';
+import { checkExpression, isSpdxId } from './licenses.js';
 import type { Graph } from './graph.js';
 import { COMPONENT_LABELS, categoryOf } from './meta.js';
 
@@ -55,7 +46,7 @@ export function collectComponents(bom: Record<string, unknown>): RawComponent[] 
 
 // ---------------------------------------------------------------- producer
 
-function producer(c: Record<string, unknown>, path: string, notes: Diagnostic[]): Built {
+function producer(c: Record<string, unknown>, path: string): Built {
   const label = COMPONENT_LABELS.producer;
   const cands: Built[] = [];
 
@@ -68,13 +59,6 @@ function producer(c: Record<string, unknown>, path: string, notes: Diagnostic[])
       const name = asString(m.name);
       if (name !== undefined) cands.push(textState(label, `${p}.name`, name, 'manufacturer'));
       else cands.push(invalid(label, p, m, 'the manufacturer has no name', 'manufacturer-without-name'));
-      const urls = (asArray(m.url) ?? []).filter((u): u is string => typeof u === 'string');
-      const emails = (asArray(m.contact) ?? []).map((x) => asString(asObject(x)?.email)).filter((e): e is string => !!e);
-      for (const v of [...urls, ...emails]) {
-        if (usesReservedDomain(v)) {
-          notes.push({ severity: 'warning', code: 'reserved-domain', message: `${label}: ${q(v)} uses a reserved documentation domain.`, path: p });
-        }
-      }
     }
   }
 
@@ -91,10 +75,6 @@ function producer(c: Record<string, unknown>, path: string, notes: Diagnostic[])
         if (name !== undefined) cands.push(textState(label, `${ap}.name`, name, 'authors'));
         else if (ao && !isBlank(ao)) cands.push(invalid(label, ap, a, 'the author has no name', 'author-without-name'));
         else cands.push(empty(label, ap, a));
-        const email = asString(ao?.email);
-        if (email && usesReservedDomain(email)) {
-          notes.push({ severity: 'warning', code: 'reserved-domain', message: `${label}: ${q(email)} uses a reserved documentation domain.`, path: ap });
-        }
       });
   }
 
@@ -139,10 +119,9 @@ function version(c: Record<string, unknown>, path: string): Built {
 
 // ---------------------------------------------------------------- identifiers
 
-function identifiers(c: Record<string, unknown>, path: string, type: string | undefined, notes: Diagnostic[]): Built {
+function identifiers(c: Record<string, unknown>, path: string): Built {
   const label = COMPONENT_LABELS.identifiers;
   const items: Built[] = [];
-  const componentVersion = asString(c.version);
 
   const stringId = (key: string, raw: unknown, p: string, validate: (s: string) => string | undefined) => {
     if (raw === undefined) return;
@@ -158,33 +137,10 @@ function identifiers(c: Record<string, unknown>, path: string, type: string | un
 
   stringId('purl', c.purl, `${path}.purl`, (s) => {
     const chk = checkPurl(s);
-    if (!chk.ok) return `${q(s)} is not a valid PURL (${chk.error})`;
-    if (chk.version && componentVersion && chk.version !== componentVersion && !sentinelOf(componentVersion)) {
-      notes.push({
-        severity: 'warning',
-        code: 'purl-version-mismatch',
-        message: `${label}: the PURL version "${chk.version}" differs from ${path}.version "${componentVersion}".`,
-        path: `${path}.purl`,
-      });
-    }
-    return undefined;
+    return chk.ok ? undefined : `${q(s)} is not a valid PURL (${chk.error})`;
   });
 
-  stringId('cpe', c.cpe, `${path}.cpe`, (s) => {
-    const chk = checkCpe(s);
-    if (!chk.ok) return `${q(s)} is not a valid CPE 2.3 formatted string or CPE 2.2 URI`;
-    const expected = expectedCpePart(type);
-    if (expected && chk.part && chk.part !== '*' && chk.part !== '-' && chk.part !== expected) {
-      const names: Record<string, string> = { a: 'application', h: 'hardware', o: 'operating system' };
-      notes.push({
-        severity: 'warning',
-        code: 'cpe-part-mismatch',
-        message: `${label}: the CPE part "${chk.part}" (${names[chk.part] ?? chk.part}) does not match the component type "${type}".`,
-        path: `${path}.cpe`,
-      });
-    }
-    return undefined;
-  });
+  stringId('cpe', c.cpe, `${path}.cpe`, (s) => (checkCpe(s).ok ? undefined : `${q(s)} is not a valid CPE 2.3 formatted string or CPE 2.2 URI`));
 
   if (c.swid !== undefined) {
     const p = `${path}.swid`;
@@ -203,13 +159,19 @@ function identifiers(c: Record<string, unknown>, path: string, type: string | un
   );
   if (Array.isArray(c.swhid) && c.swhid.length === 0) items.push(empty(label, `${path}.swhid`, c.swhid));
 
+  // CISA 2026 lists commit hashes among the identifiers; CycloneDX records commits in pedigree.
+  asArray(asObject(c.pedigree)?.commits)?.forEach((cm, i) => {
+    const uid = asObject(cm)?.uid;
+    stringId('commit', uid, `${path}.pedigree.commits[${i}].uid`, (s) =>
+      /^([0-9a-f]{40}|[0-9a-f]{64})$/i.test(s.trim()) ? undefined : `${q(s)} is not a commit hash (40 or 64 hexadecimal digits)`,
+    );
+  });
+
   asArray(c.properties)?.forEach((pr, i) => {
     const o = asObject(pr);
     const name = asString(o?.name);
     if (!name) return;
-    if (isDeviceIdentifierProperty(name) || name.toLowerCase() === PART_NUMBER_PROPERTY) {
-      stringId(name.toLowerCase() === PART_NUMBER_PROPERTY ? PART_NUMBER_PROPERTY : name, o?.value ?? '', `${path}.properties[${i}].value`, () => undefined);
-    }
+    if (isDeviceIdentifierProperty(name)) stringId(name, o?.value ?? '', `${path}.properties[${i}].value`, () => undefined);
   });
 
   const asserted = items.filter((x) => x.state === 'asserted');
@@ -217,9 +179,6 @@ function identifiers(c: Record<string, unknown>, path: string, type: string | un
     const forms = [...new Set(asserted.map((x) => x.form))];
     const out = result('asserted', forms.join('+'), asserted[0]!.path, [], asserted[0]!.value);
     for (const x of items) if (x.state !== 'asserted') out.messages.push(...x.messages);
-    if (!forms.includes('purl') && !forms.includes('cpe') && categoryOf(type) !== 'hardware') {
-      notes.push({ severity: 'info', code: 'no-purl-or-cpe', message: `${label}: no PURL or CPE; identified by ${forms.join(', ')}.`, path });
-    }
     return out;
   }
   const pick = best(items);
@@ -231,7 +190,7 @@ function identifiers(c: Record<string, unknown>, path: string, type: string | un
     label,
     path,
     'absent',
-    `No purl, cpe, swid, omniborId, swhid, cdx:device identifier or ${PART_NUMBER_PROPERTY} property.`,
+    'None of purl, cpe, swid, omniborId, swhid, pedigree.commits[].uid or a cdx:device identifier property is present.',
   );
 }
 
@@ -296,7 +255,7 @@ function hashes(c: Record<string, unknown>, path: string): [Built, Built] {
 
 // ---------------------------------------------------------------- license
 
-function license(c: Record<string, unknown>, path: string, notes: Diagnostic[]): Built {
+function license(c: Record<string, unknown>, path: string): Built {
   const label = COMPONENT_LABELS.license;
   const p = `${path}.licenses`;
   if (c.licenses === undefined) return missing(label, p);
@@ -318,9 +277,6 @@ function license(c: Record<string, unknown>, path: string, notes: Diagnostic[]):
       if (isPlaceholder(s)) return void items.push(placeholder(label, ep, s));
       const chk = checkExpression(s);
       if (!chk.ok) return void items.push(invalid(label, ep, s, `${q(s)} is not a valid SPDX licence expression`, 'expression'));
-      if (chk.deprecated.length) {
-        notes.push({ severity: 'warning', code: 'deprecated-license', message: `${label}: deprecated SPDX identifier(s) ${chk.deprecated.join(', ')}.`, path: ep });
-      }
       return void items.push(result('asserted', 'expression', ep, [], s));
     }
     const l = asObject(o?.license);
@@ -334,9 +290,6 @@ function license(c: Record<string, unknown>, path: string, notes: Diagnostic[]):
       const sen = sentinelOf(id);
       if (sen) return void items.push(sentinelResult(label, lp, sen, id));
       if (!isSpdxId(id)) return void items.push(invalid(label, lp, id, `${q(id)} is not an SPDX licence identifier`, 'spdx-id'));
-      if (isDeprecatedSpdxId(id)) {
-        notes.push({ severity: 'warning', code: 'deprecated-license', message: `${label}: ${q(id)} is a deprecated SPDX identifier.`, path: lp });
-      }
       return void items.push(result('asserted', 'spdx-id', lp, [], id));
     }
     if (l.name !== undefined) {
@@ -347,15 +300,11 @@ function license(c: Record<string, unknown>, path: string, notes: Diagnostic[]):
       if (sen) return void items.push(sentinelResult(label, lp, sen, name));
       if (isPlaceholder(name)) return void items.push(placeholder(label, lp, name));
       if (isSpdxId(name) || checkExpression(name).ok) {
-        notes.push({ severity: 'info', code: 'spdx-id-in-name', message: `${label}: an SPDX identifier is given in license.name.`, path: lp });
         return void items.push(result('asserted', 'name-is-spdx-id', lp, [], name));
       }
       const url = asString(l.url);
       const text = asString(asObject(l.text)?.content);
       if (url && !isBlank(url)) {
-        if (usesReservedDomain(url)) {
-          notes.push({ severity: 'warning', code: 'reserved-domain', message: `${label}: ${q(url)} uses a reserved documentation domain.`, path: `${ip}.license.url` });
-        }
         return void items.push(result('asserted', 'name+url', lp, [], name));
       }
       if (text && !isBlank(text)) return void items.push(result('asserted', 'name+text', lp, [], name));
@@ -419,20 +368,17 @@ function dependency(c: Record<string, unknown>, path: string, graph: Graph): Bui
 
 export function checkComponent(raw: RawComponent, index: number, graph: Graph): { result: ComponentResult; diagnostics: Diagnostic[] } {
   const { obj: c, path, isTarget } = raw;
-  const notes: Diagnostic[] = [];
   const type = asString(c.type);
-  const { markers, diagnostics } = componentMarkers(c, path);
-
   const [hv, ha] = hashes(c, path);
   const fields: Record<ComponentElementId, Built> = {
-    producer: withMarker(producer(c, path, notes), markers.producer, COMPONENT_LABELS.producer),
-    name: withMarker(textState(COMPONENT_LABELS.name, `${path}.name`, c.name, 'name'), markers.name, COMPONENT_LABELS.name),
-    version: withMarker(version(c, path), markers.version, COMPONENT_LABELS.version),
-    identifiers: withMarker(identifiers(c, path, type, notes), markers.identifiers, COMPONENT_LABELS.identifiers),
-    hashValue: withMarker(hv, markers.hashValue, COMPONENT_LABELS.hashValue),
-    hashAlgorithm: withMarker(ha, markers.hashAlgorithm, COMPONENT_LABELS.hashAlgorithm),
-    license: withMarker(license(c, path, notes), markers.license, COMPONENT_LABELS.license),
-    dependencies: withMarker(dependency(c, path, graph), markers.dependencies, COMPONENT_LABELS.dependencies),
+    producer: producer(c, path),
+    name: textState(COMPONENT_LABELS.name, `${path}.name`, c.name, 'name'),
+    version: version(c, path),
+    identifiers: identifiers(c, path),
+    hashValue: hv,
+    hashAlgorithm: ha,
+    license: license(c, path),
+    dependencies: dependency(c, path, graph),
   };
 
   const out: ComponentResult = {
@@ -441,7 +387,6 @@ export function checkComponent(raw: RawComponent, index: number, graph: Graph): 
     category: categoryOf(type),
     isTarget,
     fields,
-    notes,
   };
   const bomRef = asString(c['bom-ref']);
   if (bomRef) out.bomRef = bomRef;
@@ -450,5 +395,5 @@ export function checkComponent(raw: RawComponent, index: number, graph: Graph): 
   const ver = asString(c.version);
   if (ver) out.version = ver;
   if (type) out.type = type;
-  return { result: out, diagnostics };
+  return { result: out, diagnostics: [] };
 }

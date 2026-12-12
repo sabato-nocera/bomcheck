@@ -1,0 +1,13 @@
+[90000,{
+  "success-is-inevitable": true,
+  "pi-approximation": 3.14159265359
+},"The quick brown fox...",{
+  "algorithm": "ES256",
+  "publicKey": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "6BKxpty8cI-exDzCkh-goU6dXq3MbcY0cd1LaAxiNrU",
+    "y": "mCbcvUzm44j3Lt2b5BPyQloQ91tf2D2V-gzeUxWaUdg"
+  },
+  "value": "UbJj065OY8qaFSqbwMpqA344hP4Vx9uirjaV_Ej-jwY7G_t8kPwTaAF-zdpoII533_hDckcC8apYiKNxa1t7xA"
+}]

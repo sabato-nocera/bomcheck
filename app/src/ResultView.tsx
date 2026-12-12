@@ -5,16 +5,20 @@ import {
   DOCUMENT_ELEMENTS,
   DOCUMENT_LABELS,
   FIELD_STATES,
-  UNSCORED,
+  PASSING_STATES,
   type CheckResult,
   type ComponentElementId,
   type ComponentResult,
+  type DocumentElementId,
+  type ElementId,
+  type FieldResult,
   type FieldState,
 } from '@bomcheck/checker/meta';
-import { Score, StateKey, StatePill, formatBytes } from './ui';
+import { GuideToggle, Score, StateKey, StatePill, cleanMessage, formatBytes } from './ui';
 import { track } from './track';
 
 const PAGE = 50;
+const AFFECTED_SHOWN = 8;
 
 const SHORT: Record<ComponentElementId, string> = {
   producer: 'Producer',
@@ -27,12 +31,10 @@ const SHORT: Record<ComponentElementId, string> = {
   dependencies: 'Dependencies',
 };
 
-function reasons(r: CheckResult): string[] {
-  const out: string[] = [];
-  if (r.stats.components === 0) out.push('no components');
-  for (const e of r.elements) if (e.scored && e.pass < e.total) out.push(`${e.label}: ${e.total - e.pass} of ${e.total} not satisfied`);
-  return out;
-}
+const LABELS: Record<ElementId, string> = { ...DOCUMENT_LABELS, ...COMPONENT_LABELS };
+const fails = (f: FieldResult) => !PASSING_STATES.has(f.state);
+const hasProblem = (c: ComponentResult) => COMPONENT_ELEMENTS.some((id) => fails(c.fields[id]));
+const componentName = (c: ComponentResult) => `${c.name ?? '(no name)'}${c.version ? ` ${c.version}` : ''}`;
 
 function Mark({ ok }: { ok: boolean | null }) {
   const [cls, sym, label] = ok === null ? ['tone-neutral', '–', 'not checked'] : ok ? ['tone-good', '✓', 'passed'] : ['tone-critical', '✗', 'failed'];
@@ -47,11 +49,11 @@ function Mark({ ok }: { ok: boolean | null }) {
 function Stages({ result }: { result: CheckResult }) {
   const json = result.stoppedAt !== 'json';
   const standard = json ? !result.stoppedAt : null;
-  const line = (d: { line?: number; message: string }) => (d.line ? `line ${d.line}: ${d.message}` : d.message);
+  const line = (d: { line?: number; message: string }) => (d.line ? `Line ${d.line}: ${d.message}` : d.message);
   const jsonProblems = result.stoppedAt === 'json' ? result.diagnostics.map(line) : [];
   const problems: string[] = [];
   if (result.stoppedAt === 'standard') {
-    if (!result.schema.valid) problems.push(`${result.schema.errorCount} schema error(s), listed below`);
+    if (!result.schema.valid) problems.push(`${result.schema.errorCount} schema error(s), listed below.`);
     for (const d of result.diagnostics) problems.push(line(d));
   }
   return (
@@ -77,8 +79,14 @@ function Stages({ result }: { result: CheckResult }) {
         )}
       </li>
       <li>
-        <Mark ok={standard ? true : null} /> <strong>3. CISA 2026 data fields</strong>:{' '}
-        {standard ? 'checked' : json ? 'not checked, because the file does not conform to CycloneDX 1.7' : 'not checked'}
+        <Mark ok={standard ? result.compliant : null} /> <strong>3. CISA 2026 data fields</strong>:{' '}
+        {standard
+          ? result.compliant
+            ? 'every element satisfied'
+            : 'some elements not satisfied, see “To fix”'
+          : json
+            ? 'not checked, because the file does not conform to CycloneDX 1.7'
+            : 'not checked'}
       </li>
     </ol>
   );
@@ -87,10 +95,11 @@ function Stages({ result }: { result: CheckResult }) {
 function SchemaErrors({ result }: { result: CheckResult }) {
   if (result.schema.errorCount === 0) return null;
   return (
-    <div className="card">
+    <section className="card">
       <h3>Schema errors (CycloneDX 1.7)</h3>
       <p className="small muted">
-        {result.schema.errorCount} error(s){result.schema.truncated ? `, first ${result.schema.errors.length} shown` : ''}.
+        {result.schema.errorCount} error(s){result.schema.truncated ? `, first ${result.schema.errors.length} shown` : ''}. Fix these first: the CISA data fields
+        are checked only once the file conforms to CycloneDX 1.7.
       </p>
       <div className="table-wrap" style={{ maxHeight: '24rem' }}>
         <table>
@@ -112,11 +121,143 @@ function SchemaErrors({ result }: { result: CheckResult }) {
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+/** The elements that are not satisfied, each with the items concerned and the guidance. */
+function ToFix({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+  const docItems = DOCUMENT_ELEMENTS.filter((id) => fails(result.document![id]));
+  const compItems = COMPONENT_ELEMENTS.map((id) => ({ id, affected: result.components.filter((c) => fails(c.fields[id])) })).filter((x) => x.affected.length > 0);
+  const noComponents = result.components.length === 0;
+  const count = docItems.length + compItems.length + (noComponents ? 1 : 0);
+
+  if (count === 0) {
+    return (
+      <div className="tofix tofix-done">
+        <strong>Nothing to fix.</strong> Every CISA 2026 element is satisfied for the document and for every component.
+      </div>
+    );
+  }
+  return (
+    <div className="tofix">
+      <h3>
+        To fix <span className="muted">({count} element{count === 1 ? '' : 's'})</span>
+      </h3>
+      <ul className="tofix-list">
+        {noComponents && (
+          <li>
+            <div className="tofix-head">
+              <strong>Components</strong> <StatePill state="missing" long />
+            </div>
+            <p className="small">The BOM lists no components, so none of the eight component elements can be satisfied. Add the target in metadata.component and its parts in components.</p>
+          </li>
+        )}
+        {docItems.map((id) => {
+          const f = result.document![id];
+          return (
+            <li key={id}>
+              <div className="tofix-head">
+                <strong>{DOCUMENT_LABELS[id]}</strong> <StatePill state={f.state} long />
+              </div>
+              {(f.messages ?? []).map((m, i) => (
+                <p key={i} className="small">
+                  {cleanMessage(m, DOCUMENT_LABELS[id])}
+                </p>
+              ))}
+              <GuideToggle id={id} checkSeq={checkSeq} />
+            </li>
+          );
+        })}
+        {compItems.map(({ id, affected }) => (
+          <li key={id}>
+            <div className="tofix-head">
+              <strong>{COMPONENT_LABELS[id]}</strong>{' '}
+              <span className="small muted">
+                {affected.length} of {result.components.length} component{result.components.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <ul className="affected small">
+              {affected.slice(0, AFFECTED_SHOWN).map((c) => {
+                const f = c.fields[id];
+                return (
+                  <li key={c.index}>
+                    <StatePill state={f.state} /> <strong>{componentName(c)}</strong>
+                    {c.line ? <span className="muted"> (line {c.line})</span> : null}
+                    {(f.messages ?? []).slice(0, 2).map((m, i) => (
+                      <div key={i} className="muted">
+                        {cleanMessage(m, COMPONENT_LABELS[id])}
+                      </div>
+                    ))}
+                  </li>
+                );
+              })}
+            </ul>
+            {affected.length > AFFECTED_SHOWN && (
+              <p className="small muted">…and {affected.length - AFFECTED_SHOWN} more: see the Components table below.</p>
+            )}
+            <GuideToggle id={id} checkSeq={checkSeq} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
+function DocumentFields({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+  const document = result.document!;
+  return (
+    <ul className="fields">
+      {DOCUMENT_ELEMENTS.map((id: DocumentElementId) => {
+        const f = document[id];
+        return (
+          <li key={id} className={fails(f) ? 'field-bad' : ''}>
+            <div className="field-head">
+              <span className="field-label">{DOCUMENT_LABELS[id]}</span>
+              <StatePill state={f.state} long />
+              {f.value && <span className="mono field-value break">{f.value}</span>}
+            </div>
+            <div className="small muted">
+              Given as <span className="mono">{f.form}</span>
+              {f.path && (
+                <>
+                  {' '}
+                  at <span className="mono">{f.path}</span>
+                </>
+              )}
+            </div>
+            {(f.messages ?? []).map((m, i) => (
+              <div key={i} className="small">
+                {cleanMessage(m, DOCUMENT_LABELS[id])}
+              </div>
+            ))}
+            {id === 'sbomAuthorSignature' && result.signature && (
+              <ul className="small signers">
+                {result.signature.signers.map((s, i) => (
+                  <li key={i}>
+                    {s.ok ? '✓ verified' : s.verifiable ? '✗ not valid' : '✗ not verifiable'}
+                    {s.algorithm && <> · {s.algorithm}</>}
+                    {s.fingerprint && (
+                      <>
+                        {' '}
+                        · key fingerprint <span className="mono break">{s.fingerprint}</span>
+                      </>
+                    )}
+                    {s.subject && <> · certificate “{s.subject}”</>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <GuideToggle id={id} checkSeq={checkSeq} satisfied={!fails(f)} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+  const [show, setShow] = useState<'problems' | 'all'>('problems');
   const [category, setCategory] = useState('all');
   const [type, setType] = useState('all');
   const [stateFilter, setStateFilter] = useState<'all' | FieldState>('all');
@@ -126,9 +267,11 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
   const [open, setOpen] = useState<number | null>(null);
 
   const types = useMemo(() => [...new Set(result.components.map((c) => c.type ?? '(none)'))].sort(), [result]);
+  const withProblems = useMemo(() => result.components.filter(hasProblem).length, [result]);
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return result.components.filter((c) => {
+      if (show === 'problems' && !hasProblem(c)) return false;
       if (category !== 'all' && c.category !== category) return false;
       if (type !== 'all' && (c.type ?? '(none)') !== type) return false;
       if (q && !`${c.name ?? ''} ${c.version ?? ''} ${c.bomRef ?? ''} ${c.path}`.toLowerCase().includes(q)) return false;
@@ -138,7 +281,7 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
       }
       return true;
     });
-  }, [result, category, type, search, stateFilter, elementFilter]);
+  }, [result, show, category, type, search, stateFilter, elementFilter]);
 
   const changeFilter = (name: string, value: string, set: (v: never) => void) => {
     set(value as never);
@@ -149,103 +292,53 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
   if (result.stoppedAt || !result.document || !result.scores) {
     return (
       <div>
-        <div className="card">
+        <section className="card">
           <div className="row">
             <div className="grow">
               <h2>Result</h2>
               <p className="muted small">
-                {formatBytes(result.input.bytes)}, rules {result.tool.rules}.
+                {formatBytes(result.input.bytes)} · rules {result.tool.rules}
               </p>
             </div>
-            <div>
-              <span className="badge no">✗ Not compliant</span>
-            </div>
+            <span className="badge no">✗ Not compliant</span>
           </div>
           <Stages result={result} />
-        </div>
+        </section>
         <SchemaErrors result={result} />
       </div>
     );
   }
-  const document = result.document;
   const scores = result.scores;
-
-  const why = reasons(result);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice(page * PAGE, page * PAGE + PAGE);
-  const noteCount = result.components.reduce((n, c) => n + c.notes.length, 0);
 
   return (
     <div>
-      <div className="card">
+      <section className="card">
         <div className="row">
           <div className="grow">
             <h2>Result</h2>
             <p className="muted small">
-              {formatBytes(result.input.bytes)}, {result.stats.components} component(s), rules {result.tool.rules}.
+              {formatBytes(result.input.bytes)} · {result.stats.components} component(s) · rules {result.tool.rules}
             </p>
           </div>
-          <div>
-            <span className={`badge ${result.compliant ? 'yes' : 'no'}`}>{result.compliant ? '✓ Compliant' : '✗ Not compliant'}</span>
-          </div>
+          <span className={`badge ${result.compliant ? 'yes' : 'no'}`}>{result.compliant ? '✓ Compliant' : '✗ Not compliant'}</span>
         </div>
         <div className="scores">
-          <Score label="CISA compliance" value={scores.compliance} sub="asserted, declared unknown and withheld count" />
+          <Score label="CISA compliance" value={scores.compliance} sub="asserted and declared-unknown values count" />
           <Score label="Information completeness" value={scores.completeness} sub="only asserted values count" />
         </div>
-        {why.length > 0 && (
-          <details className="small" style={{ marginTop: '0.6rem' }}>
-            <summary>Not satisfied ({why.length})</summary>
-            <ul>
-              {why.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </details>
-        )}
         <Stages result={result} />
-      </div>
-
-      <div className="card">
-        <h3>SBOM metadata</h3>
+        <ToFix result={result} checkSeq={checkSeq} />
         <StateKey />
-        <table>
-          <thead>
-            <tr>
-              <th>CISA 2026 element</th>
-              <th>State</th>
-              <th>Given as</th>
-              <th>Value</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {DOCUMENT_ELEMENTS.map((id) => {
-              const f = document[id];
-              return (
-                <tr key={id}>
-                  <td>
-                    {DOCUMENT_LABELS[id]}
-                    {UNSCORED.has(id) && <div className="muted small">required by CISA; not scored in this course</div>}
-                  </td>
-                  <td>
-                    <StatePill state={f.state} long />
-                  </td>
-                  <td className="mono">{f.form}</td>
-                  <td className="mono">{f.value ?? ''}</td>
-                  <td className="small">
-                    {(f.messages ?? []).map((m, i) => (
-                      <div key={i}>{m}</div>
-                    ))}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card">
+        <h3>SBOM data (document level)</h3>
+        <DocumentFields result={result} checkSeq={checkSeq} />
+      </section>
+
+      <section className="card">
         <h3>Component data: totals</h3>
         <div className="table-wrap">
           <table>
@@ -279,11 +372,19 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      <div className="card">
+      <section className="card">
         <h3>Components</h3>
         <div className="filters">
+          <div className="segmented" role="group" aria-label="Which components">
+            <button aria-pressed={show === 'problems'} onClick={() => changeFilter('show', 'problems', setShow)}>
+              With problems ({withProblems})
+            </button>
+            <button aria-pressed={show === 'all'} onClick={() => changeFilter('show', 'all', setShow)}>
+              All ({result.components.length})
+            </button>
+          </div>
           <input
             type="search"
             placeholder="Search name, version, bom-ref"
@@ -295,69 +396,79 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
             onBlur={() => search && track('filter_changed', { check: checkSeq, filter: 'search', value: search.slice(0, 80) })}
             aria-label="Search components"
           />
-          <select value={category} onChange={(e) => changeFilter('category', e.target.value, setCategory)} aria-label="Category">
-            <option value="all">All categories</option>
-            <option value="software">Software</option>
-            <option value="hardware">Hardware</option>
-            <option value="ai">AI</option>
-            <option value="unknown">No type</option>
-          </select>
-          <select value={type} onChange={(e) => changeFilter('type', e.target.value, setType)} aria-label="Type">
-            <option value="all">All types</option>
-            {types.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <select value={stateFilter} onChange={(e) => changeFilter('state', e.target.value, setStateFilter)} aria-label="State">
-            <option value="all">Any state</option>
-            {FIELD_STATES.map((s) => (
-              <option key={s} value={s}>
-                {s.replace(/-/g, ' ')}
-              </option>
-            ))}
-          </select>
-          <select value={elementFilter} onChange={(e) => changeFilter('element', e.target.value, setElementFilter)} aria-label="Element">
-            <option value="all">in any element</option>
-            {COMPONENT_ELEMENTS.map((id) => (
-              <option key={id} value={id}>
-                in {COMPONENT_LABELS[id]}
-              </option>
-            ))}
-          </select>
-          <span className="muted small">{filtered.length} shown</span>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th className="num">Line</th>
-                <th>Component</th>
-                <th>Type</th>
-                {COMPONENT_ELEMENTS.map((id) => (
-                  <th key={id} title={COMPONENT_LABELS[id]}>
-                    {SHORT[id]}
-                  </th>
+          <details className="more-filters">
+            <summary>More filters</summary>
+            <div className="filters">
+              <select value={category} onChange={(e) => changeFilter('category', e.target.value, setCategory)} aria-label="Category">
+                <option value="all">All categories</option>
+                <option value="software">Software</option>
+                <option value="hardware">Hardware</option>
+                <option value="ai">AI</option>
+                <option value="unknown">No type</option>
+              </select>
+              <select value={type} onChange={(e) => changeFilter('type', e.target.value, setType)} aria-label="Type">
+                <option value="all">All types</option>
+                {types.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((c) => (
-                <ComponentRow
-                  key={c.index}
-                  c={c}
-                  open={open === c.index}
-                  onToggle={() => {
-                    const next = open === c.index ? null : c.index;
-                    setOpen(next);
-                    if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
-                  }}
-                />
-              ))}
-            </tbody>
-          </table>
+              </select>
+              <select value={stateFilter} onChange={(e) => changeFilter('state', e.target.value, setStateFilter)} aria-label="State">
+                <option value="all">Any state</option>
+                {FIELD_STATES.map((s) => (
+                  <option key={s} value={s}>
+                    {s.replace(/-/g, ' ')}
+                  </option>
+                ))}
+              </select>
+              <select value={elementFilter} onChange={(e) => changeFilter('element', e.target.value, setElementFilter)} aria-label="Element">
+                <option value="all">in any element</option>
+                {COMPONENT_ELEMENTS.map((id) => (
+                  <option key={id} value={id}>
+                    in {COMPONENT_LABELS[id]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </details>
+          <span className="muted small">{filtered.length} shown · click a row for details</span>
         </div>
+        {filtered.length === 0 ? (
+          <p className="small muted">{show === 'problems' && withProblems === 0 ? 'No component has a problem.' : 'No component matches the filters.'}</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th className="num">Line</th>
+                  <th>Component</th>
+                  <th>Type</th>
+                  {COMPONENT_ELEMENTS.map((id) => (
+                    <th key={id} title={COMPONENT_LABELS[id]}>
+                      {SHORT[id]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((c) => (
+                  <ComponentRow
+                    key={c.index}
+                    c={c}
+                    checkSeq={checkSeq}
+                    open={open === c.index}
+                    onToggle={() => {
+                      const next = open === c.index ? null : c.index;
+                      setOpen(next);
+                      if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
+                    }}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         {pages > 1 && (
           <div className="pager">
             <button disabled={page === 0} onClick={() => setPage(page - 1)}>
@@ -371,35 +482,33 @@ export function ResultView({ result, checkSeq }: { result: CheckResult; checkSeq
             </button>
           </div>
         )}
-      </div>
-
-      {(result.diagnostics.length > 0 || noteCount > 0) && (
-        <div className="card">
-          <h3>Other findings</h3>
-          <ul className="small">
-            {result.diagnostics.map((d, i) => (
-              <li key={i} className={`diag-${d.severity}`}>
-                [{d.severity}] {d.line ? `line ${d.line}: ` : ''}
-                {d.message}
-              </li>
-            ))}
-          </ul>
-          {noteCount > 0 && <p className="muted small">{noteCount} note(s) on individual components are shown in their details.</p>}
-        </div>
-      )}
+      </section>
     </div>
   );
 }
 
-function ComponentRow({ c, open, onToggle }: { c: ComponentResult; open: boolean; onToggle: () => void }) {
+function ComponentRow({ c, open, onToggle, checkSeq }: { c: ComponentResult; open: boolean; onToggle: () => void; checkSeq?: number }) {
   return (
     <>
-      <tr className="clickable" onClick={onToggle} aria-expanded={open}>
+      <tr
+        className="clickable"
+        onClick={onToggle}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onToggle();
+          }
+        }}
+        tabIndex={0}
+        aria-expanded={open}
+      >
         <td className="num">{c.line ?? ''}</td>
         <td>
+          <span className="caret" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>{' '}
           <strong>{c.name ?? '(no name)'}</strong> {c.version && <span className="muted">{c.version}</span>}
           {c.isTarget && <span className="muted small"> (target)</span>}
-          {c.notes.length > 0 && <span className="muted small"> · {c.notes.length} note(s)</span>}
         </td>
         <td className="small">{c.type ?? ''}</td>
         {COMPONENT_ELEMENTS.map((id) => (
@@ -409,43 +518,38 @@ function ComponentRow({ c, open, onToggle }: { c: ComponentResult; open: boolean
         ))}
       </tr>
       {open && (
-        <tr>
-          <td />
-          <td colSpan={2 + COMPONENT_ELEMENTS.length}>
-            <div className="small mono">{c.path}</div>
-            <table>
-              <tbody>
-                {COMPONENT_ELEMENTS.map((id) => {
-                  const f = c.fields[id];
-                  return (
-                    <tr key={id}>
-                      <td style={{ width: '13rem' }}>{COMPONENT_LABELS[id]}</td>
-                      <td style={{ width: '12rem' }}>
-                        <StatePill state={f.state} long />
-                      </td>
-                      <td className="mono small" style={{ width: '12rem' }}>
-                        {f.form}
-                      </td>
-                      <td className="small">
-                        {f.value && <div className="mono">{f.value}</div>}
-                        {(f.messages ?? []).map((m, i) => (
-                          <div key={i}>{m}</div>
-                        ))}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {c.notes.length > 0 && (
-              <ul className="messages">
-                {c.notes.map((n, i) => (
-                  <li key={i} className={`diag-${n.severity}`}>
-                    [{n.severity}] {n.message}
+        <tr className="details-row">
+          <td colSpan={3 + COMPONENT_ELEMENTS.length}>
+            <div className="small mono muted">{c.path}</div>
+            <ul className="fields">
+              {COMPONENT_ELEMENTS.map((id) => {
+                const f = c.fields[id];
+                return (
+                  <li key={id} className={fails(f) ? 'field-bad' : ''}>
+                    <div className="field-head">
+                      <span className="field-label">{COMPONENT_LABELS[id]}</span>
+                      <StatePill state={f.state} long />
+                      {f.value && <span className="mono field-value break">{f.value}</span>}
+                    </div>
+                    <div className="small muted">
+                      Given as <span className="mono">{f.form}</span>
+                      {f.path && (
+                        <>
+                          {' '}
+                          at <span className="mono">{f.path}</span>
+                        </>
+                      )}
+                    </div>
+                    {(f.messages ?? []).map((m, i) => (
+                      <div key={i} className="small">
+                        {cleanMessage(m, LABELS[id])}
+                      </div>
+                    ))}
+                    {fails(f) && <GuideToggle id={id} checkSeq={checkSeq} />}
                   </li>
-                ))}
-              </ul>
-            )}
+                );
+              })}
+            </ul>
           </td>
         </tr>
       )}

@@ -1,4 +1,6 @@
-# bomcheck rules (`cisa2026-cdx1.7-r3`)
+# bomcheck rules (`cisa2026-cdx1.7-r5`)
+
+bomcheck adds no conventions of its own. It reads only what CycloneDX 1.7 defines, plus the explicit-unknown values `NOASSERTION`, `UNKNOWN` and `NONE` used across SBOM tools (from SPDX). It judges them against the CISA 2026 text.
 
 bomcheck checks one file in three stages and stops at the first one that fails:
 
@@ -7,49 +9,40 @@ bomcheck checks one file in three stages and stops at the first one that fails:
    - It is valid against the official CycloneDX **1.7** JSON schema. The schema is pinned to commit `52dc6af` of `CycloneDX/specification` and verified by checksum. String formats follow their RFCs: `date-time` is RFC 3339 (no offsets without a colon, no time-zone suffixes), `iri-reference` is RFC 3987, `uri` is RFC 3986, and `idn-email` is RFC 6531.
    - `specVersion` is `"1.7"`.
    - It follows two rules of the standard that the schema cannot express: every `bom-ref` is unique, and every `dependencies[].ref` and `dependsOn` entry points to an existing `bom-ref`.
-3. **CISA 2026 data fields**: the 17 data fields of the *2026 Minimum Elements for a Software Bill of Materials*. The component-level fields are checked for every component, including `metadata.component` (the product the BOM describes) and nested components. Then the two scores (0 to 100) and the "Compliant" badge are computed.
+3. **CISA 2026 data fields**: the 17 data fields of the *2026 Minimum Elements for a Software Bill of Materials* ([PDF](https://www.ic3.gov/CSA/2026/260729.pdf)). The component-level fields are checked for every component, including `metadata.component` (the product the BOM describes) and nested components. Then the two scores (0 to 100) and the "Compliant" badge are computed. Stage 3 reports field states only: nothing outside the 17 elements is reported.
 
 A file that fails stage 1 or 2 gets no data-field results and no scores. Its result lists the JSON error, or the schema errors and standard violations, with line numbers.
 
 There are no online lookups. Every check uses only the file itself.
 
+For each element, the page shows a "Why and how" panel: the CISA definition and the relevant sentences quoted verbatim with their page, what bomcheck accepts, where the value goes in CycloneDX 1.7 JSON, a small example, and links to the CycloneDX documentation. The text lives in `packages/checker/src/guide.ts`.
+
 ## Field states
 
-Every field of every component (and of the document) gets exactly one state:
+Every field of every component (and of the document) gets exactly one of seven states:
 
 | State | Meaning | Counts for compliance | Counts for completeness |
 |---|---|---|---|
 | asserted | a usable value is given | yes | yes |
-| declared unknown | explicitly declared unknown (`NOASSERTION`, `UNKNOWN`, a `bomcheck:unknown` marker, or an incomplete `compositions` aggregate) | yes | no |
-| declared withheld | explicitly declared withheld (`bomcheck:withheld` marker) | yes | no |
-| declared not applicable | explicitly declared not applicable (`NONE`, `bomcheck:not-applicable`) | no | no |
+| declared unknown | explicitly declared unknown with `NOASSERTION` or `UNKNOWN` as the value; for dependencies, an incomplete or unknown `compositions` aggregate | yes | no |
+| declared not applicable | explicitly declared not applicable with `NONE` as the value | no | no |
 | placeholder | a filler value such as `TBD`, `N/A`, `unknown-version`, `latest`, an all-zero digest | no | no |
 | invalid | present but wrong (bad PURL/CPE, bad SPDX expression, non-NIST hash algorithm, bad timestamp, `versionRange` instead of `version`) | no | no |
 | empty | the key is present with an empty value | no | no |
 | missing | not given at all | no | no |
 
-CISA 2026 asks authors to state when information is **unknown**. It does not offer "not applicable", so `declared not applicable` does not pass. For example, a hardware part with no licence should declare it unknown rather than not applicable.
+CISA 2026 asks authors to state when information is **unknown**. It does not offer "not applicable", so `declared not applicable` does not pass. For example, a hardware part with no licence should declare it unknown (licence name `NOASSERTION`) rather than not applicable.
 
-Each result also records the **form** in which a value was given (for example `purl`, `cpe`, `cdx:device:sku`, `spdx-id`, `expression`, `name+url`, `sentinel:NOASSERTION`, `marker:unknown`, `supplier-only`). This allows analyses of *how* students fill each field, not only *whether* they do.
+Some values cannot be declared unknown in CycloneDX at all. A hash must be hexadecimal, so `NOASSERTION` is a schema error. A component without a hash, such as a hardware part with no executable artefact, therefore fails Component Hash Value and Hash Algorithm.
 
-## Markers
-
-CycloneDX has no standard way to say "unknown" for some fields (hashes, licences, identifiers). bomcheck therefore reads these component or document `properties`:
-
-```json
-{ "name": "bomcheck:unknown",        "value": "hashes: no executable artifact for a sensor" }
-{ "name": "bomcheck:withheld",       "value": "version: under NDA" }
-{ "name": "bomcheck:not-applicable", "value": "licenses" }
-```
-
-The value lists one or more field names, separated by commas or semicolons, optionally followed by `: reason`. Field names may be CycloneDX names (`hashes`, `licenses`, `purl`, `dependencies`, …) or CISA element names (`Component Hash Value`). For the document level, put the marker in `metadata.properties`. A marker never overrides a real value: if a value is given, the value is judged. Misspelled markers (`bomcheck:unknwon`) and unknown field names are reported.
+Each result also records the **form** in which a value was given (for example `purl`, `cpe`, `cdx:device:sku`, `spdx-id`, `expression`, `name+url`, `sentinel:NOASSERTION`, `supplier-only`). This allows analyses of *how* students fill each field, not only *whether* they do.
 
 ## Document level (`metadata`)
 
 | CISA element | Read from |
 |---|---|
 | SBOM Author | `metadata.authors[].name`, or `metadata.manufacturer.name`. Tools alone or a supplier alone do not count. |
-| SBOM Author Signature | a JSF `signature` on the BOM (presence only; not cryptographically verified). **Reported, not scored.** |
+| SBOM Author Signature | the top-level JSF `signature` of the BOM, verified (see below). Signatures on single components do not count. |
 | SBOM Data Format Name / Version | `bomFormat` = `CycloneDX`; `specVersion` = `1.7` |
 | SBOM Generation Context | `metadata.lifecycles[].phase`, or a custom lifecycle `name` |
 | SBOM Timestamp | `metadata.timestamp`, RFC 3339 with a time zone. A time more than 10 minutes in the future is invalid. |
@@ -63,42 +56,47 @@ The value lists one or more field names, separated by commas or semicolons, opti
 | Component Producer | `manufacturer.name`, or `authors[].name`, or the deprecated `author`. `supplier` alone does **not** count: CycloneDX defines the supplier as the entity that supplied the component, possibly a distributor, while CISA defines the producer as the entity that created it. |
 | Component Name | `name` |
 | Component Version | `version` (`versionRange` is invalid; `latest` and similar are placeholders) |
-| Component Identifiers | any of `purl`, `cpe` (2.2 or 2.3), `swid`, `omniborId`, `swhid`, the CycloneDX device properties `cdx:device:sku`, `cdx:device:serialNumber`, `cdx:device:gs1:*`, or `bomcheck:part-number`. Each one is checked for syntax. |
+| Component Identifiers | any of `purl`, `cpe` (2.2 or 2.3), `swid`, `omniborId`, `swhid`, a commit hash (40 or 64 hex digits) in `pedigree.commits[].uid` (CISA lists commit hashes), the CycloneDX device properties `cdx:device:sku`, `cdx:device:serialNumber`, `cdx:device:gs1:*` (from the official CycloneDX property taxonomy). The syntax of each PURL, CPE, OmniBOR id and SWHID is checked. CISA also mentions UUIDs and organization-specific identifiers; CycloneDX has no field for them, so they cannot be recognised without a convention of bomcheck's own. |
 | Component Hash Value / Algorithm | `hashes[]`: the digest must be hexadecimal with the right length for its algorithm and not a fabricated pattern. The algorithm must be NIST-approved (SHA-256/384/512, SHA3-256/384/512). One approved hash is enough. |
-| Component License | `licenses[]`: an SPDX `expression`, an SPDX `id`, or a `name` with a `url` or `text`. A bare `name` is invalid unless it is an SPDX id. `NOASSERTION` means declared unknown. Deprecated SPDX ids are noted. |
+| Component License | `licenses[]`: an SPDX `expression`, an SPDX `id`, or a `name` with a `url` or `text`. A bare `name` is invalid unless it is an SPDX id. `NOASSERTION` means declared unknown; `NONE` means not applicable. |
 | Component Dependency Relationship | CISA defines this element as the relationship between two components. It passes when the component's `bom-ref` has an entry in `dependencies[]` (an empty `dependsOn` states "no dependencies") or appears in another component's `dependsOn`. A component with no entry that is covered by an incomplete `compositions[].dependencies` aggregate counts as declared unknown. A component with no `bom-ref`, or in no relationship at all, is missing. |
 
 Component categories: `device` is **hardware**; `machine-learning-model` and `data` are **AI**; every other type is **software**. The raw CycloneDX type is kept as well.
 
-## Other findings
+## SBOM Author Signature
 
-These are reported without changing any field state:
+CISA 2026 defines the element as "a digital signature attributable to the SBOM author" that gives "assurance that the claimed signatory signed the information and that the information was not modified after signature generation", using an algorithm approved by NIST DSS, ISO/IEC 14888-4 or ENISA. bomcheck checks:
 
-- components unreachable from `metadata.component`
-- repeated components
-- a missing `metadata.component`
-- missing completeness declarations (`compositions`)
-- PURL versions that disagree with `version`
-- CPE parts that disagree with the component type
-- reserved domains such as `example.com` used in contacts
+1. A `signature` object at the top level: a single JSF signature, `signers` (multiple signatures) or `chain` (a signature chain). An empty one is *empty*; none is *missing*.
+2. Every signature uses an approved algorithm. Of the JSF algorithms, NIST FIPS 186-5 approves `RS256/384/512`, `PS256/384/512`, `ES256/384/512`, `Ed25519` and `Ed448`. `HS256/384/512` are message authentication codes (shared secret), not digital signatures. Proprietary algorithms (URIs) are not approved.
+3. Every signature carries its `publicKey` (JWK) or `certificatePath` (X.509, first certificate used). A `keyId` alone cannot be verified by anyone reading the BOM, so the signature is *invalid* (form `jsf:not-verifiable`). The certificate chain itself is not validated.
+4. RSA keys have at least 2048 bits; an EC key's curve matches its algorithm.
+5. Every signature verifies: the BOM is canonicalized with JCS (RFC 8785), with the signature's `value` (and, for `signers`, the other signers) removed and JSF `excludes` applied, and checked with Web Crypto. Any change after signing makes it *invalid*.
+
+The result records each signer's algorithm, key fingerprint (SHA-256 of the RFC 7638 JWK thumbprint input) and certificate subject. bomcheck does not compare the signer with the SBOM Author: a key says nothing about a person's identity.
+
+The page can sign a BOM itself (ES256, public key embedded): each browser gets one key pair, whose private key is stored as a non-extractable key in the browser and whose fingerprint is logged. A BOM signed in one browser verifies in any browser.
+
+The verifier is tested against the JSF reference test vectors (`packages/checker/test/fixtures/jsf`) and the JCS ones (`fixtures/jcs`), and a browser-made signature was verified independently with Python's `rfc8785` and `cryptography`.
 
 ## Scores and badge
 
-- **CISA compliance**: for each scored element, the share of items (components, or the document) in a passing state (asserted, declared unknown, declared withheld). The score is the mean of these shares × 100.
+- **CISA compliance**: for each of the 17 elements, the share of items (components, or the document) in a passing state (asserted or declared unknown). The score is the mean of these shares × 100.
 - **Information completeness**: the same, but only *asserted* counts.
-- **Compliant**: shown only when the file passes stages 1 and 2, lists at least one component, and every scored element passes for every item.
+- **Compliant**: shown only when the file passes stages 1 and 2, lists at least one component, and every element passes for every item.
 - Scores are rounded down to one decimal, so 100 means that nothing is missing.
 
-The signature is reported but not scored, because it is required by CISA but not by the course.
+All 17 elements count, the signature included.
 
 ## Differences from other tools
 
 Compared with `sbom-tools validate --standard cisa-2026`:
 
-- bomcheck accepts device identifiers (`cdx:device:*`, `bomcheck:part-number`) and `bomcheck:*` markers. sbom-tools does not know them.
+- bomcheck accepts the CycloneDX device identifiers (`cdx:device:*`). sbom-tools does not read them.
 - bomcheck does not accept `supplier` as Component Producer. sbom-tools does.
 - bomcheck fails a component whose only hashes use a non-NIST algorithm (MD5, SHA-1). sbom-tools only warns.
 - bomcheck requires CycloneDX 1.7.
+- bomcheck verifies the signature cryptographically and requires an approved algorithm and an embedded key.
 
 ## Changing the rules
 

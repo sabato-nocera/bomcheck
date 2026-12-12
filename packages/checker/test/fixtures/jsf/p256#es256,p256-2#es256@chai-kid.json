@@ -1,0 +1,16 @@
+{
+  "now": "2019-02-10T11:23:06Z",
+  "name": "Joe",
+  "id": 2200063,
+  "signature": {
+    "chain": [{
+      "algorithm": "ES256",
+      "keyId": "example.com:p256",
+      "value": "KZIkvs_P_a1hvh3RZh-TsJYhkaWpkbLfvTNiHOjjZxihrgcwuSG5a-EUZ-BG_KYEnw4ORwmlmEAVrAso9IcZKQ"
+    },{
+      "algorithm": "ES256",
+      "keyId": "example.com:p256-2",
+      "value": "TeEqsFJKCC37Zl4omEm8nY-S7aevlAaStq3b-Fq4vTfZJEZp507KrcUehrxuSrw1jL-h9poJX3eQkyabO-2Olw"
+    }]
+  }
+}

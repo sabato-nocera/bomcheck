@@ -1,0 +1,16 @@
+{
+  "now": "2019-02-10T11:23:06Z",
+  "name": "Joe",
+  "id": 2200063,
+  "signature": {
+    "signers": [{
+      "algorithm": "ES256",
+      "keyId": "example.com:p256",
+      "value": "66vtxArY-8gqDdjVKDW3cKCKE0rPMLEqW-w1ZptUp52hFQ2kHWHx1uvOvjIoNZEzEqFa-rKK6cdI3snk1b_5AQ"
+    },{
+      "algorithm": "RS256",
+      "keyId": "example.com:r2048",
+      "value": "AV_FOOf74wt2pwZkpfAH05EGjdrCoJ1PpKnt4jTuBs7anFHH_m-N8d801SynwTM3YDXcEPpBDvhpumTWEncAntXRSGsluq1YYkZsk5WMhx86gSlj9iWnSWSvIBIWTfuoHPqXyEFKbXOz4VOA2aibg9XBCRBkZ2RUF-1io6tO2qBTiTgkRBEtVogXuqBKSiokCeCb9c-IvNo7l1gp8nZh091qLRnR1t70ToUipMUXOgKC8DWvgG3NWYa_3fyEwFQiETBCA9_3Yyc2GxlGz9tQYFOqM1kWDtLshuu33D5SHQKrVgc9MpxnMIEWn0705n8kBYohMzkvln-0NFfgwfEeCw"
+    }]
+  }
+}

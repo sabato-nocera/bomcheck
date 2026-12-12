@@ -15,34 +15,6 @@
       ]
     },
     "component": {
-      "type": "device",
-      "bom-ref": "thermostat",
-      "name": "Smart Thermostat",
-      "version": "1.0.0",
-      "manufacturer": {
-        "name": "Team Thermo"
-      },
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:part-number",
-          "value": "ST-2026-01"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: assembled device, no single executable artifact"
-        }
-      ]
-    }
-  },
-  "components": [
-    {
       "type": "firmware",
       "bom-ref": "fw",
       "name": "thermostat-firmware",
@@ -64,7 +36,9 @@
       "supplier": {
         "name": "Team Thermo"
       }
-    },
+    }
+  },
+  "components": [
     {
       "type": "operating-system",
       "bom-ref": "freertos",
@@ -127,16 +101,6 @@
       }
     },
     {
-      "type": "device",
-      "bom-ref": "mcu",
-      "name": "ESP32-S3",
-      "version": "v0.2",
-      "cpe": "cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*",
-      "supplier": {
-        "name": "Espressif Systems"
-      }
-    },
-    {
       "type": "machine-learning-model",
       "bom-ref": "model",
       "name": "setpoint-predictor",
@@ -178,13 +142,6 @@
   ],
   "dependencies": [
     {
-      "ref": "thermostat",
-      "dependsOn": [
-        "fw",
-        "mcu"
-      ]
-    },
-    {
       "ref": "fw",
       "dependsOn": [
         "freertos",
@@ -206,10 +163,6 @@
       "dependsOn": []
     },
     {
-      "ref": "mcu",
-      "dependsOn": []
-    },
-    {
       "ref": "model",
       "dependsOn": [
         "dataset"
@@ -224,8 +177,17 @@
     {
       "aggregate": "complete",
       "assemblies": [
-        "thermostat"
+        "fw"
       ]
     }
-  ]
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKey": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "UTc3KrBHyq5SmVCsAbUFO5nwpqXaQ7nVZp7zmOeaqpI"
+    },
+    "value": "iSrgy4T-R5X3TJ7Ghf7xZm8ECo4JK8Rzhx01P8dmPT24uHF0lmsWzfphf1Rpywvn1cDWj-pp9FMUphWi3q_XBg"
+  }
 }

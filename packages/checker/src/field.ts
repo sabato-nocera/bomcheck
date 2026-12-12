@@ -1,10 +1,9 @@
 // Builders shared by document- and component-level rules.
-import type { FieldResult, FieldState, Marker } from './types.js';
+import type { FieldResult, FieldState } from './types.js';
 
 /** A field result while rules are running: path and messages always present. */
 export type Built = FieldResult & { path: string; messages: string[] };
 import { excerpt, isBlank, isPlaceholder, q, sentinelOf } from './text.js';
-import { markerForm, markerMessage, markerState } from './markers.js';
 
 export function result(state: FieldState, form: string, path: string, messages: string[], value?: unknown): Built {
   const r: Built = { state, form, path, messages };
@@ -52,40 +51,15 @@ export function sentinelResult(label: string, path: string, sentinel: string, va
   return result(state, `sentinel:${sentinel}`, path, [`${label}: declared ${what} by the value ${sentinel} at ${path}.`], value);
 }
 
-/** Apply a bomcheck marker on top of what the value itself says. */
-export function withMarker(r: Built, marker: Marker | undefined, label: string): Built {
-  if (!marker) return r;
-  if (r.state === 'asserted' || r.state === 'invalid' || r.state.startsWith('declared-')) {
-    r.messages.push(`${label}: property ${marker.source} declares it ${marker.kind}, but a value is present; the value is used.`);
-    r.marker = marker;
-    return r;
-  }
-  // placeholder, empty or missing: the explicit declaration wins.
-  const before = r.state;
-  const out: Built = {
-    state: markerState(marker),
-    form: markerForm(marker),
-    path: r.path,
-    messages: [markerMessage(marker, label)],
-    marker,
-  };
-  if (before === 'placeholder' || before === 'empty') {
-    out.messages.push(`${label}: the field itself holds ${before === 'empty' ? 'an empty value' : `the placeholder ${r.value ? `"${r.value}"` : ''}`}.`);
-    if (r.value !== undefined) out.value = r.value;
-  }
-  return out;
-}
-
 /** Pick the best of several candidate results (e.g. several hashes or licences). */
 const RANK: Record<FieldState, number> = {
   'asserted': 0,
   'declared-unknown': 1,
-  'declared-withheld': 2,
-  'declared-not-applicable': 3,
-  'invalid': 4,
-  'placeholder': 5,
-  'empty': 6,
-  'missing': 7,
+  'declared-not-applicable': 2,
+  'invalid': 3,
+  'placeholder': 4,
+  'empty': 5,
+  'missing': 6,
 };
 
 export function best(results: Built[]): Built | undefined {

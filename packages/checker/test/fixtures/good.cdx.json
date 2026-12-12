@@ -15,11 +15,8 @@
       "name": "Weather Station",
       "version": "1.0.0",
       "manufacturer": { "name": "Team Weather Station" },
-      "properties": [
-        { "name": "bomcheck:part-number", "value": "WS-2026-01" },
-        { "name": "bomcheck:unknown", "value": "hashes: no single executable artifact for the assembled device" },
-        { "name": "bomcheck:not-applicable", "value": "licenses: hardware assembly" }
-      ]
+      "licenses": [{ "license": { "name": "NONE" } }],
+      "properties": [{ "name": "cdx:device:sku", "value": "WS-2026-01" }]
     }
   },
   "components": [
@@ -48,11 +45,8 @@
       "type": "device", "bom-ref": "bme280", "name": "BME280", "version": "rev 1.0",
       "manufacturer": { "name": "Bosch Sensortec" },
       "cpe": "cpe:2.3:h:bosch:bme280:-:*:*:*:*:*:*:*",
-      "properties": [
-        { "name": "cdx:device:sku", "value": "0273141235" },
-        { "name": "bomcheck:unknown", "value": "hashes: no executable artifact for a sensor" },
-        { "name": "bomcheck:not-applicable", "value": "licenses" }
-      ]
+      "licenses": [{ "license": { "name": "NONE" } }],
+      "properties": [{ "name": "cdx:device:sku", "value": "0273141235" }]
     },
     {
       "type": "machine-learning-model", "bom-ref": "rain-model", "name": "rain-nowcast", "version": "0.3",
@@ -64,7 +58,7 @@
     {
       "type": "data", "bom-ref": "dataset", "name": "ERA5 hourly subset", "version": "2025-06",
       "manufacturer": { "name": "European Centre for Medium-Range Weather Forecasts" },
-      "properties": [{ "name": "bomcheck:withheld", "value": "identifiers: internal dataset id" }],
+      "purl": "pkg:generic/era5-hourly-subset@2025-06",
       "hashes": [{ "alg": "SHA-256", "content": "0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6" }],
       "licenses": [{ "license": { "id": "CC-BY-4.0" } }],
       "data": [{ "type": "dataset", "name": "ERA5 hourly subset" }]

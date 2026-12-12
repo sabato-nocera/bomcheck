@@ -9,11 +9,11 @@ const repoFile = (path: string) => readFileSync(new URL(`../../../examples/${pat
 
 describe('example suite (category partition)', () => {
   for (const fr of frames) {
-    it(`${fr.id} ${fr.category}: ${fr.choice}`, () => {
+    it(`${fr.id} ${fr.category}: ${fr.choice}`, async () => {
       const { path, content } = materialise(fr);
       const committed = repoFile(path);
       expect(Buffer.compare(committed, Buffer.isBuffer(content) ? content : Buffer.from(content)), `examples/${path} is out of date`).toBe(0);
-      expect(compare(fr, checkBom(committed.toString('utf8'), { now: EXAMPLES_NOW }))).toEqual([]);
+      expect(compare(fr, (await checkBom(committed.toString('utf8'), { now: EXAMPLES_NOW })))).toEqual([]);
     });
   }
 });

@@ -17,34 +17,6 @@
       }
     ],
     "component": {
-      "type": "device",
-      "bom-ref": "thermostat",
-      "name": "Smart Thermostat",
-      "version": "1.0.0",
-      "manufacturer": {
-        "name": "Team Thermo"
-      },
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:part-number",
-          "value": "ST-2026-01"
-        },
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: assembled device, no single executable artifact"
-        }
-      ]
-    }
-  },
-  "components": [
-    {
       "type": "firmware",
       "bom-ref": "fw",
       "name": "thermostat-firmware",
@@ -66,7 +38,9 @@
           }
         }
       ]
-    },
+    }
+  },
+  "components": [
     {
       "type": "operating-system",
       "bom-ref": "freertos",
@@ -135,29 +109,6 @@
       ]
     },
     {
-      "type": "device",
-      "bom-ref": "mcu",
-      "name": "ESP32-S3",
-      "version": "v0.2",
-      "manufacturer": {
-        "name": "Espressif Systems"
-      },
-      "cpe": "cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*",
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: hardware part"
-        }
-      ]
-    },
-    {
       "type": "machine-learning-model",
       "bom-ref": "model",
       "name": "setpoint-predictor",
@@ -188,6 +139,7 @@
       "manufacturer": {
         "name": "Team Thermo"
       },
+      "purl": "pkg:generic/home-temperature-2025@2025-12",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -200,23 +152,10 @@
             "id": "CC-BY-4.0"
           }
         }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:withheld",
-          "value": "identifiers: internal dataset id"
-        }
       ]
     }
   ],
   "dependencies": [
-    {
-      "ref": "thermostat",
-      "dependsOn": [
-        "fw",
-        "mcu"
-      ]
-    },
     {
       "ref": "fw",
       "dependsOn": [
@@ -239,10 +178,6 @@
       "dependsOn": []
     },
     {
-      "ref": "mcu",
-      "dependsOn": []
-    },
-    {
       "ref": "model",
       "dependsOn": [
         "dataset"
@@ -257,8 +192,17 @@
     {
       "aggregate": "complete",
       "assemblies": [
-        "thermostat"
+        "fw"
       ]
     }
-  ]
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKey": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "UTc3KrBHyq5SmVCsAbUFO5nwpqXaQ7nVZp7zmOeaqpI"
+    },
+    "value": "tD4tu8ZT-fGTGC0Va4PESfhxZCdePhSGt8eXwq71lYpJ7seuxTTh7vCEN_H01P030DUs11p-1A7jTCIKmES_Cg"
+  }
 }

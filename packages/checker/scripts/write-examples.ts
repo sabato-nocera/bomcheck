@@ -18,7 +18,7 @@ for (const fr of frames) {
   mkdirSync(dirname(join(out, path)), { recursive: true });
   writeFileSync(join(out, path), content);
   const text = Buffer.isBuffer(content) ? content.toString('utf8') : content;
-  const r = checkBom(text, { now: EXAMPLES_NOW });
+  const r = (await checkBom(text, { now: EXAMPLES_NOW }));
   const problems = compare(fr, r);
   const e = fr.expect;
   rows.push({

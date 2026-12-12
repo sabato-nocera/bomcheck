@@ -33,6 +33,10 @@
     "./meta": {
       "types": "./src/meta.ts",
       "default": "./src/meta.ts"
+    },
+    "./signature": {
+      "types": "./src/signature.ts",
+      "default": "./src/signature.ts"
     }
   }
 }

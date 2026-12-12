@@ -2,13 +2,14 @@
 // data fields. Each frame starts from BASE (all normal choices) and changes one choice, except
 // the scenario frames, which combine several. Used by examples.test.ts and by
 // scripts/write-examples.ts, which writes the files and the catalogue.
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, sign as nodeSign, type KeyObject } from 'node:crypto';
 import { PASSING_STATES, type CheckResult, type FieldState } from '../../src/index.js';
+import { canonicalize } from '../../src/signature.js';
 const sha = (s: string, n = 64) => createHash(n === 128 ? 'sha512' : 'sha256').update(s).digest('hex');
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 // ------------------------------------------------------------------ base frame
-// A small embedded product: every CISA 2026 field satisfied, hardware facts declared unknown.
+// The firmware of a small embedded product: every CISA 2026 field asserted.
 export const BASE = {
   bomFormat: 'CycloneDX',
   specVersion: '1.7',
@@ -20,20 +21,6 @@ export const BASE = {
     tools: { components: [{ type: 'application', name: 'cdxgen', version: '12.1.0' }] },
     authors: [{ name: 'Team Thermo', email: 'team.thermo@studenti.unisa.it' }],
     component: {
-      type: 'device',
-      'bom-ref': 'thermostat',
-      name: 'Smart Thermostat',
-      version: '1.0.0',
-      manufacturer: { name: 'Team Thermo' },
-      licenses: [{ license: { name: 'NOASSERTION' } }],
-      properties: [
-        { name: 'bomcheck:part-number', value: 'ST-2026-01' },
-        { name: 'bomcheck:unknown', value: 'hashes: assembled device, no single executable artifact' },
-      ],
-    },
-  },
-  components: [
-    {
       type: 'firmware',
       'bom-ref': 'fw',
       name: 'thermostat-firmware',
@@ -43,6 +30,8 @@ export const BASE = {
       hashes: [{ alg: 'SHA-256', content: sha('thermostat-firmware') }],
       licenses: [{ license: { id: 'MIT' } }],
     },
+  },
+  components: [
     {
       type: 'operating-system',
       'bom-ref': 'freertos',
@@ -74,16 +63,6 @@ export const BASE = {
       licenses: [{ license: { id: 'BSD-3-Clause' } }],
     },
     {
-      type: 'device',
-      'bom-ref': 'mcu',
-      name: 'ESP32-S3',
-      version: 'v0.2',
-      manufacturer: { name: 'Espressif Systems' },
-      cpe: 'cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*',
-      licenses: [{ license: { name: 'NOASSERTION' } }],
-      properties: [{ name: 'bomcheck:unknown', value: 'hashes: hardware part' }],
-    },
-    {
       type: 'machine-learning-model',
       'bom-ref': 'model',
       name: 'setpoint-predictor',
@@ -99,24 +78,73 @@ export const BASE = {
       name: 'home-temperature-2025',
       version: '2025-12',
       manufacturer: { name: 'Team Thermo' },
+      purl: 'pkg:generic/home-temperature-2025@2025-12',
       hashes: [{ alg: 'SHA-256', content: sha('dataset') }],
       licenses: [{ license: { id: 'CC-BY-4.0' } }],
-      properties: [{ name: 'bomcheck:withheld', value: 'identifiers: internal dataset id' }],
     },
   ],
   dependencies: [
-    { ref: 'thermostat', dependsOn: ['fw', 'mcu'] },
     { ref: 'fw', dependsOn: ['freertos', 'mbedtls', 'bme280-drv', 'model'] },
     { ref: 'freertos', dependsOn: [] },
     { ref: 'mbedtls', dependsOn: [] },
     { ref: 'bme280-drv', dependsOn: [] },
-    { ref: 'mcu', dependsOn: [] },
     { ref: 'model', dependsOn: ['dataset'] },
     { ref: 'dataset', dependsOn: [] },
   ],
-  compositions: [{ aggregate: 'complete', assemblies: ['thermostat'] }],
+  compositions: [{ aggregate: 'complete', assemblies: ['fw'] }],
 };
+
+/** An ESP32-S3 microcontroller: hardware has no executable artefact to hash. */
+const MCU = () => ({
+  type: 'device',
+  'bom-ref': 'mcu',
+  name: 'ESP32-S3',
+  version: 'v0.2',
+  manufacturer: { name: 'Espressif Systems' },
+  cpe: 'cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*',
+  licenses: [{ license: { name: 'NOASSERTION' } }],
+});
 type Bom = typeof BASE & Record<string, any>;
+
+// ------------------------------------------------------------------ signing
+// Ed25519 signatures are deterministic, so the example files are reproducible. These keys are
+// derived from fixed text and exist only to sign the examples.
+interface ExampleKey {
+  priv: KeyObject;
+  jwk: { kty: string; crv: string; x: string };
+}
+function edKey(label: string): ExampleKey {
+  const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(sha(label), 'hex')]);
+  const priv = createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  const pub = createPublicKey(priv).export({ format: 'jwk' }) as { kty: string; crv: string; x: string };
+  return { priv, jwk: { kty: pub.kty, crv: pub.crv, x: pub.x } };
+}
+export const EXAMPLE_KEY = edKey('bomcheck example key: Team Thermo');
+const OTHER_KEY = edKey('bomcheck example key: someone else');
+const edSign = (view: unknown, key: ExampleKey) => nodeSign(null, Buffer.from(canonicalize(view)), key.priv).toString('base64url');
+
+/** Replace the BOM's signature with a single JSF Ed25519 signature (public key embedded). */
+export function signEd(b: any, key: ExampleKey = EXAMPLE_KEY, embedKey = true): any {
+  delete b.signature;
+  const signature: Record<string, unknown> = embedKey ? { algorithm: 'Ed25519', publicKey: key.jwk } : { algorithm: 'Ed25519', keyId: 'team-thermo-2026' };
+  signature.value = edSign({ ...b, signature }, key);
+  b.signature = signature;
+  return b;
+}
+
+/** JSF multiple signatures: each signer signs the BOM with only its own signer object. */
+function signMany(b: any, keys: ExampleKey[], mode: 'signers' | 'chain'): any {
+  delete b.signature;
+  const done: Record<string, unknown>[] = [];
+  for (const key of keys) {
+    const signer: Record<string, unknown> = { algorithm: 'Ed25519', publicKey: key.jwk };
+    const list = mode === 'signers' ? [signer] : [...done, signer];
+    signer.value = edSign({ ...b, signature: { [mode]: list } }, key);
+    done.push(signer);
+  }
+  b.signature = { [mode]: done };
+  return b;
+}
 const comp = (b: any, name: string) => (b.components as any[]).find((c) => c.name === name) ?? b.metadata.component;
 const LIB = 'mbedtls';
 
@@ -144,6 +172,10 @@ export interface Frame {
   title: string;
   raw?: string | Buffer;
   mutate?: (b: Bom) => void;
+  /** Sign the BOM after mutate (default true, unless mutate wrote its own signature). */
+  sign?: boolean;
+  /** Changes made after signing. */
+  afterSign?: (b: Bom) => void;
   from?: () => any;
   expect: Expect;
 }
@@ -151,29 +183,20 @@ export interface Frame {
 const f = (id: string, folder: string, category: string, choice: string, title: string, rest: Omit<Frame, 'id' | 'folder' | 'category' | 'choice' | 'title'>): Frame => ({ id, folder, category, choice, title, ...rest });
 const doc = (element: string, state: FieldState, form?: string): FieldExp => ({ where: 'document', element, state, form });
 const lib = (element: string, state: FieldState, form?: string, where = LIB): FieldExp => ({ where, element, state, form });
-const baseText = () => JSON.stringify(BASE, null, 2);
+const baseText = () => JSON.stringify(signEd(clone(BASE)), null, 2);
 
 export const frames: Frame[] = [
   // ---------------------------------------------------------------- 0 reference
-  f('R00', '0-reference', 'Reference', 'all normal choices', 'Base frame: every CISA field satisfied; hardware hash and licence declared unknown', { mutate: () => {}, expect: { compliant: true } }),
-  f('R01', '0-reference', 'Reference', 'every value asserted', 'Software-only product where every field is asserted (completeness 100)', {
+  f('R00', '0-reference', 'Reference', 'all normal choices', 'Base frame: firmware of an embedded product, every CISA field asserted', { mutate: () => {}, expect: { compliant: true } }),
+  f('R01', '0-reference', 'Reference', 'values declared unknown', 'Some values declared unknown with NOASSERTION (compliant, not complete)', {
     mutate: (b) => {
-      (b.metadata as any).component = { type: 'application', 'bom-ref': 'thermo-app', name: 'thermostat-app', version: '1.0.0', manufacturer: { name: 'Team Thermo' }, purl: 'pkg:generic/thermostat-app@1.0.0', hashes: [{ alg: 'SHA-256', content: sha('app') }], licenses: [{ license: { id: 'MIT' } }] };
-      b.components = b.components.filter((c: any) => !['device', 'data'].includes(c.type));
-      b.dependencies = [
-        { ref: 'thermo-app', dependsOn: ['fw'] },
-        { ref: 'fw', dependsOn: ['freertos', 'mbedtls', 'bme280-drv', 'model'] },
-        { ref: 'freertos', dependsOn: [] },
-        { ref: 'mbedtls', dependsOn: [] },
-        { ref: 'bme280-drv', dependsOn: [] },
-        { ref: 'model', dependsOn: [] },
-      ];
-      b.compositions = [{ aggregate: 'complete', assemblies: ['thermo-app'] }];
+      comp(b, 'home-temperature-2025').licenses = [{ license: { name: 'NOASSERTION' } }];
+      comp(b, 'setpoint-predictor').version = 'NOASSERTION';
+      comp(b, 'setpoint-predictor').purl = 'pkg:generic/setpoint-predictor';
+      comp(b, 'BME280_SensorAPI').manufacturer = { name: 'NOASSERTION' };
     },
-    expect: { compliant: true },
+    expect: { fields: [lib('license', 'declared-unknown', undefined, 'home-temperature-2025'), lib('version', 'declared-unknown', undefined, 'setpoint-predictor')], compliant: true },
   }),
-
-  // ---------------------------------------------------------------- 1 file and JSON
   f('F01', '1-file', 'Parsing', 'empty file', 'Zero-byte file', { raw: '', expect: { stoppedAt: 'json' } }),
   f('F02', '1-file', 'Parsing', 'truncated JSON', 'File cut in the middle of the components array', { raw: baseText().slice(0, 1500), expect: { stoppedAt: 'json' } }),
   f('F03', '1-file', 'Parsing', 'trailing comma', 'A comma after the last dependency', { raw: baseText().replace('"dependsOn": []\n    }\n  ],\n  "compositions"', '"dependsOn": []\n    },\n  ],\n  "compositions"'), expect: { stoppedAt: 'json' } }),
@@ -201,7 +224,7 @@ export const frames: Frame[] = [
 
   // ---------------------------------------------------------------- 2 schema
   f('S01', '2-schema', 'Schema', 'unknown property', 'Unknown top-level property "notes"', { mutate: (b) => void ((b as any).notes = 'draft'), expect: { stoppedAt: 'standard', schemaValid: false } }),
-  f('S02', '2-schema', 'Schema', 'invalid enum', 'Component type "hardware" (not a CycloneDX type)', { mutate: (b) => void (comp(b, 'ESP32-S3').type = 'hardware'), expect: { stoppedAt: 'standard', schemaValid: false } }),
+  f('S02', '2-schema', 'Schema', 'invalid enum', 'Component type "hardware" (not a CycloneDX type)', { mutate: (b) => void (comp(b, LIB).type = 'hardware'), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('S03', '2-schema', 'Schema', 'wrong type', 'BOM version written as the string "1"', { mutate: (b) => void ((b as any).version = '1'), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('S04', '2-schema', 'Schema', 'pattern', 'serialNumber "12345" (not a urn:uuid)', { mutate: (b) => void (b.serialNumber = '12345'), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('S05', '2-schema', 'Schema', 'required property missing', 'A component without "name"', { mutate: (b) => void delete comp(b, LIB).name, expect: { stoppedAt: 'standard', schemaValid: false } }),
@@ -212,7 +235,7 @@ export const frames: Frame[] = [
   f('S12', '2-schema', 'Schema', 'IRI with braces', 'An external reference URL with an unexpanded ${...} placeholder', { mutate: (b) => void ((comp(b, LIB) as any).externalReferences = [{ type: 'issue-tracker', url: 'https://github.com/Mbed-TLS/${project.name}/issues' }]), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('S13', '2-schema', 'Schema', 'malformed e-mail', 'Author e-mail "team..thermo@unisa.it" (two dots in a row)', { mutate: (b) => void (b.metadata.authors[0]!.email = 'team..thermo@unisa.it'), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('S09', '2-schema', 'Graph', 'duplicate bom-ref', 'Two components share the bom-ref "mbedtls"', { mutate: (b) => void (comp(b, 'BME280_SensorAPI')['bom-ref'] = 'mbedtls'), expect: { stoppedAt: 'standard', diagnostics: ['duplicate-bom-ref'] } }),
-  f('S10', '2-schema', 'Graph', 'dangling reference', 'dependsOn names a bom-ref that does not exist', { mutate: (b) => void b.dependencies[1]!.dependsOn.push('lwip'), expect: { stoppedAt: 'standard', diagnostics: ['dependency-unknown-ref'] } }),
+  f('S10', '2-schema', 'Graph', 'dangling reference', 'dependsOn names a bom-ref that does not exist', { mutate: (b) => void b.dependencies[0]!.dependsOn.push('lwip'), expect: { stoppedAt: 'standard', diagnostics: ['dependency-unknown-ref'] } }),
 
   // ---------------------------------------------------------------- 3 document fields
   f('D01', '3-document', 'SBOM Author', 'manufacturer only', 'metadata.manufacturer instead of metadata.authors', { mutate: (b) => { delete (b.metadata as any).authors; (b.metadata as any).manufacturer = { name: 'Team Thermo' }; }, expect: { fields: [doc('sbomAuthor', 'asserted')] } }),
@@ -220,8 +243,23 @@ export const frames: Frame[] = [
   f('D03', '3-document', 'SBOM Author', 'supplier only', 'metadata.supplier instead of an author', { mutate: (b) => { delete (b.metadata as any).authors; (b.metadata as any).supplier = { name: 'Team Thermo' }; }, expect: { fields: [doc('sbomAuthor', 'missing')] } }),
   f('D04', '3-document', 'SBOM Author', 'placeholder', 'Author name "TBD"', { mutate: (b) => void (b.metadata.authors[0]!.name = 'TBD'), expect: { fields: [doc('sbomAuthor', 'placeholder')] } }),
   f('D05', '3-document', 'SBOM Author', 'empty', 'Author name ""', { mutate: (b) => void (b.metadata.authors[0]!.name = ''), expect: { fields: [doc('sbomAuthor', 'empty')] } }),
-  f('D06', '3-document', 'SBOM Author', 'marker unknown', 'No author, declared with bomcheck:unknown', { mutate: (b) => { delete (b.metadata as any).authors; (b.metadata as any).properties = [{ name: 'bomcheck:unknown', value: 'authors: generated in the lab, author not recorded' }]; }, expect: { fields: [doc('sbomAuthor', 'declared-unknown')] } }),
-  f('D07', '3-document', 'SBOM Author Signature', 'JSF signature present', 'A JSF signature object (presence only; not verified, not scored)', { mutate: (b) => void ((b as any).signature = { algorithm: 'ES256', value: 'MEUCIQDexampleSignatureValueOnly0123456789abcdefABCDEF==' }), expect: { fields: [doc('sbomAuthorSignature', 'asserted')] } }),
+  f('D06', '3-document', 'SBOM Author', 'NOASSERTION', 'Author name "NOASSERTION"', { mutate: (b) => void (b.metadata.authors[0]!.name = 'NOASSERTION'), expect: { fields: [doc('sbomAuthor', 'declared-unknown')] } }),
+  f('D07', '3-document', 'SBOM Author Signature', 'absent', 'No signature object (every other field asserted)', { mutate: () => {}, sign: false, expect: { fields: [doc('sbomAuthorSignature', 'missing')], compliant: false } }),
+  f('G01', '3-document', 'SBOM Author Signature', 'keyId only', 'A real signature that names only a keyId: the BOM has no public key, so nobody can verify it', { mutate: (b) => void signEd(b, EXAMPLE_KEY, false), expect: { fields: [doc('sbomAuthorSignature', 'invalid', 'jsf:not-verifiable')] } }),
+  f('G02', '3-document', 'SBOM Author Signature', 'HMAC', 'HS256: a message authentication code with a shared secret, not a digital signature', {
+    mutate: (b) => {
+      const signature: Record<string, unknown> = { algorithm: 'HS256', keyId: 'shared-secret' };
+      signature.value = createHmac('sha256', 'course-secret').update(canonicalize({ ...b, signature })).digest('base64url');
+      (b as any).signature = signature;
+    },
+    expect: { fields: [doc('sbomAuthorSignature', 'invalid', 'jsf:invalid')] },
+  }),
+  f('G03', '3-document', 'SBOM Author Signature', 'modified after signing', 'Signed, then the mbedtls version was changed by hand', { mutate: () => {}, afterSign: (b) => void (comp(b, LIB).version = '3.6.3'), expect: { fields: [doc('sbomAuthorSignature', 'invalid', 'jsf:invalid')] } }),
+  f('G04', '3-document', 'SBOM Author Signature', 'wrong public key', 'Signed with one key, but a different public key is embedded', { mutate: () => {}, afterSign: (b) => void ((b as any).signature.publicKey = OTHER_KEY.jwk), expect: { fields: [doc('sbomAuthorSignature', 'invalid', 'jsf:invalid')] } }),
+  f('G05', '3-document', 'SBOM Author Signature', 'two signers', 'JSF multiple signatures: two authors sign independently', { mutate: (b) => void signMany(b, [EXAMPLE_KEY, OTHER_KEY], 'signers'), expect: { fields: [doc('sbomAuthorSignature', 'asserted', 'jsf:signers:verified')], compliant: true } }),
+  f('G06', '3-document', 'SBOM Author Signature', 'signature chain', 'JSF signature chain: the second signer also signs the first signature', { mutate: (b) => void signMany(b, [EXAMPLE_KEY, OTHER_KEY], 'chain'), expect: { fields: [doc('sbomAuthorSignature', 'asserted', 'jsf:chain:verified')], compliant: true } }),
+  f('G07', '3-document', 'SBOM Author Signature', 'unapproved algorithm', 'A proprietary algorithm given as a URI', { mutate: (b) => void ((b as any).signature = { algorithm: 'https://crypto.example.org/toy-signature', publicKey: EXAMPLE_KEY.jwk, value: 'AAAA' }), expect: { fields: [doc('sbomAuthorSignature', 'invalid', 'jsf:invalid')] } }),
+  f('G08', '3-document', 'SBOM Author Signature', 'no value', 'A signature object without a value (breaks the CycloneDX schema)', { mutate: (b) => void ((b as any).signature = { algorithm: 'Ed25519', publicKey: EXAMPLE_KEY.jwk }), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('D08', '3-document', 'SBOM Generation Context', 'missing', 'No metadata.lifecycles', { mutate: (b) => void delete (b.metadata as any).lifecycles, expect: { fields: [doc('generationContext', 'missing')] } }),
   f('D09', '3-document', 'SBOM Generation Context', 'pre-build', 'lifecycles phase "pre-build"', { mutate: (b) => void (b.metadata.lifecycles = [{ phase: 'pre-build' }]), expect: { fields: [doc('generationContext', 'asserted')] } }),
   f('D10', '3-document', 'SBOM Generation Context', 'custom lifecycle', 'A named custom lifecycle instead of a phase', { mutate: (b) => void ((b.metadata as any).lifecycles = [{ name: 'lab-bench', description: 'Generated on the lab bench after flashing' }]), expect: { fields: [doc('generationContext', 'asserted')] } }),
@@ -249,15 +287,13 @@ export const frames: Frame[] = [
   f('C04', '4-component', 'Component Producer', 'missing', 'No producer at all', { mutate: (b) => void delete comp(b, LIB).manufacturer, expect: { fields: [lib('producer', 'missing')] } }),
   f('C05', '4-component', 'Component Producer', 'placeholder', 'Manufacturer name "N/A"', { mutate: (b) => void (comp(b, LIB).manufacturer = { name: 'N/A' }), expect: { fields: [lib('producer', 'placeholder')] } }),
   f('C06', '4-component', 'Component Producer', 'NOASSERTION', 'Manufacturer name "NOASSERTION"', { mutate: (b) => void (comp(b, LIB).manufacturer = { name: 'NOASSERTION' }), expect: { fields: [lib('producer', 'declared-unknown')] } }),
-  f('C07', '4-component', 'Component Producer', 'marker withheld', 'Producer withheld with bomcheck:withheld', { mutate: (b) => { const c = comp(b, LIB); delete c.manufacturer; c.properties = [{ name: 'bomcheck:withheld', value: 'producer: under NDA' }]; }, expect: { fields: [lib('producer', 'declared-withheld')] } }),
   f('C08', '4-component', 'Component Name', 'empty', 'Name ""', { mutate: (b) => void (comp(b, LIB).name = ''), expect: { fields: [{ where: '', element: 'name', state: 'empty' }] } }),
   f('C09', '4-component', 'Component Version', 'missing', 'No version', { mutate: (b) => void delete comp(b, LIB).version, expect: { fields: [lib('version', 'missing')] } }),
   f('C10', '4-component', 'Component Version', 'empty', 'Version ""', { mutate: (b) => void (comp(b, LIB).version = ''), expect: { fields: [lib('version', 'empty')] } }),
   f('C11', '4-component', 'Component Version', 'placeholder', 'Version "latest"', { mutate: (b) => void (comp(b, LIB).version = 'latest'), expect: { fields: [lib('version', 'placeholder')] } }),
   f('C12', '4-component', 'Component Version', 'NOASSERTION', 'Version "NOASSERTION"', { mutate: (b) => void (comp(b, LIB).version = 'NOASSERTION'), expect: { fields: [lib('version', 'declared-unknown')] } }),
-  f('C13', '4-component', 'Component Version', 'non-semantic', 'Hardware revision "rev B"', { mutate: (b) => void (comp(b, 'ESP32-S3').version = 'rev B'), expect: { fields: [lib('version', 'asserted', undefined, 'ESP32-S3')] } }),
+  f('C13', '4-component', 'Component Version', 'non-semantic', 'Version "r3.6.2-esp"', { mutate: (b) => void (comp(b, LIB).version = 'r3.6.2-esp'), expect: { fields: [lib('version', 'asserted')] } }),
   f('C14', '4-component', 'Component Version', 'versionRange (external)', 'External component with only a versionRange', { mutate: (b) => { const c = comp(b, LIB); delete c.version; c.isExternal = true; c.versionRange = 'vers:generic/>=3.6.0|<4.0.0'; c.purl = 'pkg:github/mbed-tls/mbedtls'; }, expect: { fields: [lib('version', 'invalid', 'versionRange')] } }),
-  f('C15', '4-component', 'Component Version', 'marker withheld', 'Version withheld with bomcheck:withheld', { mutate: (b) => { const c = comp(b, LIB); delete c.version; c.purl = 'pkg:github/mbed-tls/mbedtls'; c.properties = [{ name: 'bomcheck:withheld', value: 'version: customer-specific build' }]; }, expect: { fields: [lib('version', 'declared-withheld')] } }),
   f('C16', '4-component', 'Component Identifiers', 'invalid purl', 'purl without the "pkg:" scheme', { mutate: (b) => void (comp(b, LIB).purl = 'github.com/Mbed-TLS/mbedtls@3.6.2'), expect: { fields: [lib('identifiers', 'invalid')] } }),
   f('C17', '4-component', 'Component Identifiers', 'CPE 2.3', 'Only a CPE 2.3', { mutate: (b) => { const c = comp(b, LIB); delete c.purl; c.cpe = 'cpe:2.3:a:arm:mbed_tls:3.6.2:*:*:*:*:*:*:*'; }, expect: { fields: [lib('identifiers', 'asserted', 'cpe')] } }),
   f('C18', '4-component', 'Component Identifiers', 'CPE 2.2', 'Only a CPE 2.2 URI', { mutate: (b) => { const c = comp(b, LIB); delete c.purl; c.cpe = 'cpe:/a:arm:mbed_tls:3.6.2'; }, expect: { fields: [lib('identifiers', 'asserted', 'cpe')] } }),
@@ -265,9 +301,9 @@ export const frames: Frame[] = [
   f('C20', '4-component', 'Component Identifiers', 'SWID', 'Only a SWID tag', { mutate: (b) => { const c = comp(b, LIB); delete c.purl; c.swid = { tagId: 'arm.com-mbedtls-3.6.2', name: 'mbedtls', version: '3.6.2' }; }, expect: { fields: [lib('identifiers', 'asserted', 'swid')] } }),
   f('C21', '4-component', 'Component Identifiers', 'OmniBOR', 'Only an OmniBOR artifact id', { mutate: (b) => { const c = comp(b, LIB); delete c.purl; c.omniborId = [`gitoid:blob:sha256:${sha('mbedtls-omnibor')}`]; }, expect: { fields: [lib('identifiers', 'asserted', 'omniborId')] } }),
   f('C22', '4-component', 'Component Identifiers', 'SWHID', 'Only a Software Heritage id', { mutate: (b) => { const c = comp(b, LIB); delete c.purl; c.swhid = [`swh:1:rel:${sha('mbedtls-swh').slice(0, 40)}`]; }, expect: { fields: [lib('identifiers', 'asserted', 'swhid')] } }),
-  f('C23', '4-component', 'Component Identifiers', 'device property', 'A device identified by cdx:device:sku only', { mutate: (b) => { const c = comp(b, 'ESP32-S3'); delete c.cpe; c.properties.push({ name: 'cdx:device:sku', value: 'ESP32-S3-WROOM-1-N8R8' }); }, expect: { fields: [lib('identifiers', 'asserted', 'cdx:device:sku', 'ESP32-S3')] } }),
+  f('C23', '4-component', 'Component Identifiers', 'device property', 'A device identified by the CycloneDX property cdx:device:sku only (no hash: not compliant)', { mutate: (b) => { const m: any = MCU(); delete m.cpe; m.properties = [{ name: 'cdx:device:sku', value: 'ESP32-S3-WROOM-1-N8R8' }]; b.components.push(m); b.dependencies[0]!.dependsOn.push('mcu'); b.dependencies.push({ ref: 'mcu', dependsOn: [] }); }, expect: { fields: [lib('identifiers', 'asserted', 'cdx:device:sku', 'ESP32-S3'), lib('hashValue', 'missing', undefined, 'ESP32-S3')], compliant: false } }),
   f('C24', '4-component', 'Component Identifiers', 'missing', 'No identifier at all', { mutate: (b) => void delete comp(b, LIB).purl, expect: { fields: [lib('identifiers', 'missing')] } }),
-  f('C25', '4-component', 'Component Identifiers', 'purl version mismatch', 'purl version 3.6.0, component version 3.6.2 (note only)', { mutate: (b) => void (comp(b, LIB).purl = 'pkg:github/mbed-tls/mbedtls@3.6.0'), expect: { fields: [lib('identifiers', 'asserted')], diagnostics: ['purl-version-mismatch'] } }),
+  f('C25', '4-component', 'Component Identifiers', 'purl version mismatch', 'purl version 3.6.0, component version 3.6.2 (not compared)', { mutate: (b) => void (comp(b, LIB).purl = 'pkg:github/mbed-tls/mbedtls@3.6.0'), expect: { fields: [lib('identifiers', 'asserted')] } }),
   f('C26', '4-component', 'Component Hash', 'SHA-512', 'A SHA-512 digest', { mutate: (b) => void (comp(b, LIB).hashes = [{ alg: 'SHA-512', content: sha('mbedtls', 128) }]), expect: { fields: [lib('hashValue', 'asserted'), lib('hashAlgorithm', 'asserted')] } }),
   f('C27', '4-component', 'Component Hash', 'SHA3-256', 'A SHA3-256 digest', { mutate: (b) => void (comp(b, LIB).hashes = [{ alg: 'SHA3-256', content: sha('mbedtls-sha3') }]), expect: { fields: [lib('hashAlgorithm', 'asserted')] } }),
   f('C28', '4-component', 'Component Hash', 'MD5 only', 'Only an MD5 digest (algorithm not NIST-approved)', { mutate: (b) => void (comp(b, LIB).hashes = [{ alg: 'MD5', content: sha('mbedtls').slice(0, 32) }]), expect: { fields: [lib('hashValue', 'asserted'), lib('hashAlgorithm', 'invalid', 'not-approved')] } }),
@@ -277,29 +313,27 @@ export const frames: Frame[] = [
   f('C32', '4-component', 'Component Hash', 'all zeros', 'SHA-256 made of zeros (placeholder)', { mutate: (b) => void (comp(b, LIB).hashes = [{ alg: 'SHA-256', content: '0'.repeat(64) }]), expect: { fields: [lib('hashValue', 'placeholder')] } }),
   f('C33', '4-component', 'Component Hash', 'not hexadecimal', 'Digest with non-hexadecimal characters', { mutate: (b) => void (comp(b, LIB).hashes = [{ alg: 'SHA-256', content: 'z'.repeat(64) }]), expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('C34', '4-component', 'Component Hash', 'missing', 'No hashes', { mutate: (b) => void delete comp(b, LIB).hashes, expect: { fields: [lib('hashValue', 'missing'), lib('hashAlgorithm', 'missing')] } }),
-  f('C35', '4-component', 'Component Hash', 'marker unknown', 'Hash declared unknown with bomcheck:unknown', { mutate: (b) => { const c = comp(b, LIB); delete c.hashes; c.properties = [{ name: 'bomcheck:unknown', value: 'hashes: built from source on each machine' }]; }, expect: { fields: [lib('hashValue', 'declared-unknown'), lib('hashAlgorithm', 'declared-unknown')] } }),
   f('C36', '4-component', 'Component License', 'SPDX id', 'licence id "Apache-2.0"', { mutate: (b) => void (comp(b, LIB).licenses = [{ license: { id: 'Apache-2.0' } }]), expect: { fields: [lib('license', 'asserted', 'spdx-id')] } }),
   f('C37', '4-component', 'Component License', 'name and URL', 'Custom licence name with a URL', { mutate: (b) => void (comp(b, LIB).licenses = [{ license: { name: 'Thermo Lab Licence', url: 'https://unisa.it/licenses/thermo-lab' } }]), expect: { fields: [lib('license', 'asserted', 'name+url')] } }),
   f('C38', '4-component', 'Component License', 'name only', 'Custom licence name without URL or text', { mutate: (b) => void (comp(b, LIB).licenses = [{ license: { name: 'Proprietary' } }]), expect: { fields: [lib('license', 'invalid', 'name-only')] } }),
   f('C39', '4-component', 'Component License', 'NOASSERTION', 'licence name "NOASSERTION"', { mutate: (b) => void (comp(b, LIB).licenses = [{ license: { name: 'NOASSERTION' } }]), expect: { fields: [lib('license', 'declared-unknown')] } }),
   f('C40', '4-component', 'Component License', 'invalid expression', 'Expression "Apache-2.0 OR OR MIT"', { mutate: (b) => void (comp(b, LIB).licenses = [{ expression: 'Apache-2.0 OR OR MIT' }]), expect: { fields: [lib('license', 'invalid')] } }),
-  f('C41', '4-component', 'Component License', 'deprecated SPDX id', 'Deprecated id "GPL-2.0+" in an expression (note only)', { mutate: (b) => void (comp(b, LIB).licenses = [{ expression: 'Apache-2.0 OR GPL-2.0+' }]), expect: { fields: [lib('license', 'asserted')], diagnostics: ['deprecated-license'] } }),
+  f('C41', '4-component', 'Component License', 'deprecated SPDX id', 'Deprecated id "GPL-2.0+" in an expression', { mutate: (b) => void (comp(b, LIB).licenses = [{ expression: 'Apache-2.0 OR GPL-2.0+' }]), expect: { fields: [lib('license', 'asserted')] } }),
   f('C42', '4-component', 'Component License', 'LicenseRef', 'Expression "LicenseRef-Thermo-Proprietary"', { mutate: (b) => void (comp(b, LIB).licenses = [{ expression: 'LicenseRef-Thermo-Proprietary' }]), expect: { fields: [lib('license', 'asserted')] } }),
   f('C43', '4-component', 'Component License', 'missing', 'No licences', { mutate: (b) => void delete comp(b, LIB).licenses, expect: { fields: [lib('license', 'missing')] } }),
-  f('C44', '4-component', 'Component License', 'marker not applicable', 'Licence of a hardware part declared not applicable', { mutate: (b) => { const c = comp(b, 'ESP32-S3'); delete c.licenses; c.properties.push({ name: 'bomcheck:not-applicable', value: 'licenses: hardware part' }); }, expect: { fields: [lib('license', 'declared-not-applicable', undefined, 'ESP32-S3')] } }),
-  f('C45', '4-component', 'Component License', 'marker unknown', 'Licence of a hardware part declared unknown', { mutate: (b) => { const c = comp(b, 'ESP32-S3'); delete c.licenses; c.properties.push({ name: 'bomcheck:unknown', value: 'licenses: datasheet does not say' }); }, expect: { fields: [lib('license', 'declared-unknown', undefined, 'ESP32-S3')] } }),
+  f('C44', '4-component', 'Component License', 'NONE', 'licence name "NONE" (declared not applicable)', { mutate: (b) => void (comp(b, LIB).licenses = [{ license: { name: 'NONE' } }]), expect: { fields: [lib('license', 'declared-not-applicable')] } }),
   f('C46', '4-component', 'Component Dependency', 'listed only as a dependency', 'mbedtls has no entry of its own but the firmware depends on it', { mutate: (b) => void (b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls')), expect: { fields: [lib('dependencies', 'asserted', 'depended-on')] } }),
-  f('C50', '4-component', 'Component Dependency', 'in no relationship', 'mbedtls has no entry and nothing depends on it', { mutate: (b) => { b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[1]!.dependsOn = b.dependencies[1]!.dependsOn.filter((r) => r !== 'mbedtls'); }, expect: { fields: [lib('dependencies', 'missing', 'not-in-graph')] } }),
-  f('C47', '4-component', 'Component Dependency', 'no bom-ref', 'mbedtls has no bom-ref', { mutate: (b) => { delete comp(b, LIB)['bom-ref']; b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[1]!.dependsOn = b.dependencies[1]!.dependsOn.filter((r) => r !== 'mbedtls'); }, expect: { fields: [lib('dependencies', 'missing', 'no-bom-ref')] } }),
-  f('C48', '4-component', 'Component Dependency', 'incomplete composition', 'In no relationship, but compositions declare its dependencies incomplete', { mutate: (b) => { b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[1]!.dependsOn = b.dependencies[1]!.dependsOn.filter((r) => r !== 'mbedtls'); (b as any).compositions = [{ aggregate: 'complete', assemblies: ['thermostat'] }, { aggregate: 'incomplete', dependencies: ['mbedtls'] }]; }, expect: { fields: [lib('dependencies', 'declared-unknown')] } }),
-  f('C49', '4-component', 'Component Dependency', 'unreachable', 'mbedtls is listed but nothing depends on it (note only)', { mutate: (b) => void (b.dependencies[1]!.dependsOn = b.dependencies[1]!.dependsOn.filter((r) => r !== 'mbedtls')), expect: { fields: [lib('dependencies', 'asserted')], diagnostics: ['unreachable'] } }),
+  f('C50', '4-component', 'Component Dependency', 'in no relationship', 'mbedtls has no entry and nothing depends on it', { mutate: (b) => { b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[0]!.dependsOn = b.dependencies[0]!.dependsOn.filter((r) => r !== 'mbedtls'); }, expect: { fields: [lib('dependencies', 'missing', 'not-in-graph')] } }),
+  f('C47', '4-component', 'Component Dependency', 'no bom-ref', 'mbedtls has no bom-ref', { mutate: (b) => { delete comp(b, LIB)['bom-ref']; b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[0]!.dependsOn = b.dependencies[0]!.dependsOn.filter((r) => r !== 'mbedtls'); }, expect: { fields: [lib('dependencies', 'missing', 'no-bom-ref')] } }),
+  f('C48', '4-component', 'Component Dependency', 'incomplete composition', 'In no relationship, but compositions declare its dependencies incomplete', { mutate: (b) => { b.dependencies = b.dependencies.filter((d) => d.ref !== 'mbedtls'); b.dependencies[0]!.dependsOn = b.dependencies[0]!.dependsOn.filter((r) => r !== 'mbedtls'); (b as any).compositions = [{ aggregate: 'complete', assemblies: ['thermostat'] }, { aggregate: 'incomplete', dependencies: ['mbedtls'] }]; }, expect: { fields: [lib('dependencies', 'declared-unknown')] } }),
+  f('C49', '4-component', 'Component Dependency', 'unreachable', 'mbedtls has its own dependencies entry but nothing depends on it (CISA asks only for the relationship)', { mutate: (b) => void (b.dependencies[0]!.dependsOn = b.dependencies[0]!.dependsOn.filter((r) => r !== 'mbedtls')), expect: { fields: [lib('dependencies', 'asserted')], compliant: true } }),
 
   // ---------------------------------------------------------------- 5 component types and structure
-  f('T01', '5-types', 'Structure', 'no target', 'No metadata.component (warning only)', { mutate: (b) => { delete (b.metadata as any).component; b.dependencies = b.dependencies.filter((d) => d.ref !== 'thermostat'); (b as any).compositions = [{ aggregate: 'complete', assemblies: ['fw', 'mcu'] }]; }, expect: { diagnostics: ['no-target'], compliant: true } }),
-  f('T02', '5-types', 'Structure', 'no components', 'Only metadata.component, empty components list', { mutate: (b) => { b.components = []; b.dependencies = [{ ref: 'thermostat', dependsOn: [] }]; }, expect: { compliant: true } }),
+  f('T01', '5-types', 'Structure', 'no target', 'No metadata.component: the firmware is an ordinary component', { mutate: (b) => { const t = (b.metadata as any).component; delete (b.metadata as any).component; b.components.unshift(t); }, expect: { compliant: true } }),
+  f('T02', '5-types', 'Structure', 'no components', 'Only metadata.component, empty components list', { mutate: (b) => { b.components = []; b.dependencies = [{ ref: 'fw', dependsOn: [] }]; }, expect: { compliant: true } }),
   f('T03', '5-types', 'Structure', 'nested components', 'Drivers nested inside the firmware component', { mutate: (b) => { const fw = comp(b, 'thermostat-firmware'); const drv = comp(b, 'BME280_SensorAPI'); b.components = b.components.filter((c: any) => c !== drv); fw.components = [drv]; }, expect: { compliant: true } }),
-  f('T04', '5-types', 'Structure', 'duplicate component', 'The same library listed twice with different bom-refs', { mutate: (b) => { const c = clone(comp(b, LIB)); c['bom-ref'] = 'mbedtls-2'; b.components.push(c); b.dependencies.push({ ref: 'mbedtls-2', dependsOn: [] }); b.dependencies[1]!.dependsOn.push('mbedtls-2'); }, expect: { diagnostics: ['duplicate-component'], compliant: true } }),
-  f('T05', '5-types', 'Structure', 'no compositions', 'No completeness declaration (info only)', { mutate: (b) => void delete (b as any).compositions, expect: { diagnostics: ['no-compositions'], compliant: true } }),
+  f('T04', '5-types', 'Structure', 'duplicate component', 'The same library listed twice with different bom-refs', { mutate: (b) => { const c = clone(comp(b, LIB)); c['bom-ref'] = 'mbedtls-2'; b.components.push(c); b.dependencies.push({ ref: 'mbedtls-2', dependsOn: [] }); b.dependencies[0]!.dependsOn.push('mbedtls-2'); }, expect: { compliant: true } }),
+  f('T05', '5-types', 'Structure', 'no compositions', 'No completeness declaration (not a CISA element)', { mutate: (b) => void delete (b as any).compositions, expect: { compliant: true } }),
   f('T06', '5-types', 'Type', 'type missing', 'A component without "type"', { mutate: (b) => void delete comp(b, LIB).type, expect: { stoppedAt: 'standard', schemaValid: false } }),
   f('T07', '5-types', 'Type', 'cryptographic-asset', 'A cryptographic asset (TLS cipher suite) as a component', {
     mutate: (b) => {
@@ -309,59 +343,43 @@ export const frames: Frame[] = [
     },
     expect: { compliant: true },
   }),
-  f('T08', '5-types', 'Type', 'CPE part mismatch', 'Firmware identified with an application CPE (note only)', { mutate: (b) => { const c = comp(b, 'thermostat-firmware'); c.cpe = 'cpe:2.3:h:teamthermo:thermostat-firmware:1.0.0:*:*:*:*:*:*:*'; }, expect: { diagnostics: ['cpe-part-mismatch'], compliant: true } }),
-
-  // ---------------------------------------------------------------- 6 scenarios
-  f('X01', '6-scenarios', 'Scenario', 'generator output', 'Typical generator output: suppliers instead of producers, no lifecycles, missing hashes and licences', {
+  f('X01', '6-scenarios', 'Scenario', 'generator output', 'Typical generator output: suppliers instead of producers, no lifecycles, missing hashes and identifiers', {
     mutate: (b) => {
       delete (b.metadata as any).lifecycles;
       delete (b.metadata as any).authors;
-      for (const c of b.components as any[]) {
-        if (c.manufacturer) {
-          c.supplier = c.manufacturer;
-          delete c.manufacturer;
-        }
-        delete c.properties;
+      for (const c of [b.metadata.component, ...b.components] as any[]) {
+        c.supplier = c.manufacturer;
+        delete c.manufacturer;
       }
-      delete comp(b, 'ESP32-S3').licenses;
-      delete comp(b, 'FreeRTOS-Kernel').hashes;
-      delete comp(b, 'home-temperature-2025').hashes;
+      delete (comp(b, 'FreeRTOS-Kernel') as any).hashes;
+      delete (comp(b, 'home-temperature-2025') as any).hashes;
+      delete (comp(b, 'home-temperature-2025') as any).purl;
     },
     expect: { fields: [doc('sbomAuthor', 'missing'), doc('generationContext', 'missing'), lib('producer', 'missing', 'supplier-only'), lib('hashValue', 'missing', undefined, 'FreeRTOS-Kernel'), lib('identifiers', 'missing', undefined, 'home-temperature-2025')], compliant: false },
   }),
-  f('X02', '6-scenarios', 'Scenario', 'hardware only', 'A hardware-only BOM (PCB, MCU, sensor) with unknown hashes and licences', {
+  f('X02', '6-scenarios', 'Scenario', 'hardware only', 'A hardware-only BOM (board, MCU, sensor): hardware has no hash, so it is not compliant', {
     mutate: (b) => {
-      b.components = [
-        comp(b, 'ESP32-S3'),
-        { type: 'device', 'bom-ref': 'bme280', name: 'BME280', version: '1.0', manufacturer: { name: 'Bosch Sensortec' }, cpe: 'cpe:2.3:h:bosch:bme280:1.0:*:*:*:*:*:*:*', licenses: [{ license: { name: 'NOASSERTION' } }], properties: [{ name: 'bomcheck:unknown', value: 'hashes: hardware part' }] },
-        { type: 'device', 'bom-ref': 'pcb', name: 'thermostat-pcb', version: 'rev A', manufacturer: { name: 'Team Thermo' }, licenses: [{ license: { name: 'NOASSERTION' } }], properties: [{ name: 'bomcheck:part-number', value: 'PCB-ST-01-A' }, { name: 'bomcheck:unknown', value: 'hashes: hardware part' }] },
-      ];
-      b.dependencies = [
-        { ref: 'thermostat', dependsOn: ['pcb'] },
-        { ref: 'pcb', dependsOn: ['mcu', 'bme280'] },
-        { ref: 'mcu', dependsOn: [] },
-        { ref: 'bme280', dependsOn: [] },
-      ];
+      (b.metadata as any).component = { type: 'device', 'bom-ref': 'board', name: 'thermostat-board', version: 'rev A', manufacturer: { name: 'Team Thermo' }, licenses: [{ license: { name: 'NOASSERTION' } }], properties: [{ name: 'cdx:device:sku', value: 'ST-BOARD-A' }] };
+      b.components = [MCU(), { type: 'device', 'bom-ref': 'bme280', name: 'BME280', version: '1.0', manufacturer: { name: 'Bosch Sensortec' }, cpe: 'cpe:2.3:h:bosch:bme280:1.0:*:*:*:*:*:*:*', licenses: [{ license: { name: 'NOASSERTION' } }] }] as any;
+      b.dependencies = [{ ref: 'board', dependsOn: ['mcu', 'bme280'] }, { ref: 'mcu', dependsOn: [] }, { ref: 'bme280', dependsOn: [] }];
+      (b as any).compositions = [{ aggregate: 'complete', assemblies: ['board'] }];
     },
-    expect: { compliant: true },
+    expect: { fields: [lib('hashValue', 'missing', undefined, 'ESP32-S3'), lib('license', 'declared-unknown', undefined, 'ESP32-S3'), lib('identifiers', 'asserted', undefined, 'thermostat-board')], compliant: false },
   }),
-  f('X03', '6-scenarios', 'Scenario', 'hardware not applicable', 'Same hardware BOM, but licences declared not applicable instead of unknown', {
+  f('X03', '6-scenarios', 'Scenario', 'hardware licence NONE', 'An MCU whose licence is declared not applicable with NONE', {
     mutate: (b) => {
-      const mcu = comp(b, 'ESP32-S3');
-      delete mcu.licenses;
-      mcu.properties.push({ name: 'bomcheck:not-applicable', value: 'licenses' });
-      b.components = [mcu];
-      b.dependencies = [
-        { ref: 'thermostat', dependsOn: ['mcu'] },
-        { ref: 'mcu', dependsOn: [] },
-      ];
+      const m: any = MCU();
+      m.licenses = [{ license: { name: 'NONE' } }];
+      b.components.push(m);
+      b.dependencies[0]!.dependsOn.push('mcu');
+      b.dependencies.push({ ref: 'mcu', dependsOn: [] });
     },
     expect: { fields: [lib('license', 'declared-not-applicable', undefined, 'ESP32-S3')], compliant: false },
   }),
-  f('X04', '6-scenarios', 'Scenario', 'AI without identifiers', 'Model and dataset with no identifiers or markers', {
+  f('X04', '6-scenarios', 'Scenario', 'AI without identifiers', 'Model and dataset with no identifiers', {
     mutate: (b) => {
-      delete comp(b, 'setpoint-predictor').purl;
-      delete comp(b, 'home-temperature-2025').properties;
+      delete (comp(b, 'setpoint-predictor') as any).purl;
+      delete (comp(b, 'home-temperature-2025') as any).purl;
     },
     expect: { fields: [lib('identifiers', 'missing', undefined, 'setpoint-predictor'), lib('identifiers', 'missing', undefined, 'home-temperature-2025')], compliant: false },
   }),
@@ -371,7 +389,7 @@ export const frames: Frame[] = [
         const name = `lib-${String(i).padStart(4, '0')}`;
         b.components.push({ type: 'library', 'bom-ref': name, name, version: `1.${i % 50}.${i % 7}`, manufacturer: { name: 'Example Org' }, purl: `pkg:npm/${name}@1.${i % 50}.${i % 7}`, hashes: [{ alg: 'SHA-256', content: sha(name) }], licenses: [{ license: { id: 'MIT' } }] } as any);
         b.dependencies.push({ ref: name, dependsOn: [] });
-        b.dependencies[1]!.dependsOn.push(name);
+        b.dependencies[0]!.dependsOn.push(name);
       }
     },
     expect: { compliant: true },
@@ -392,6 +410,8 @@ export function materialise(fr: Frame): { path: string; content: string | Buffer
   else {
     const b = clone(BASE) as Bom;
     fr.mutate?.(b);
+    if (fr.sign !== false && !('signature' in b)) signEd(b);
+    fr.afterSign?.(b);
     content = JSON.stringify(b, null, 2) + '\n';
   }
   const ext = fr.id === 'F10' ? '.cdx.xml' : fr.id === 'F11' ? '.spdx.json' : '.cdx.json';
@@ -406,7 +426,7 @@ function findField(r: CheckResult, e: FieldExp) {
 }
 
 export function expectedCompliant(e: Expect): boolean {
-  return e.compliant ?? (!e.stoppedAt && (e.fields ?? []).every((x) => PASSING_STATES.has(x.state) || x.element === 'sbomAuthorSignature'));
+  return e.compliant ?? (!e.stoppedAt && (e.fields ?? []).every((x) => PASSING_STATES.has(x.state)));
 }
 
 /** Differences between a frame's expectation and bomcheck's result (empty when they agree). */
@@ -424,7 +444,7 @@ export function compare(fr: Frame, r: CheckResult): string[] {
       if (fe.form && got.form !== fe.form) problems.push(`${fe.element}@${fe.where} form ${got.form}`);
     }
   }
-  const codes = new Set([...r.diagnostics.map((d) => d.code), ...r.components.flatMap((c) => c.notes.map((n) => n.code))]);
+  const codes = new Set(r.diagnostics.map((d) => d.code));
   for (const d of e.diagnostics ?? []) if (!codes.has(d)) problems.push(`no diagnostic ${d}`);
   if (r.compliant !== expectedCompliant(e)) problems.push(`compliant ${r.compliant}`);
   return problems;

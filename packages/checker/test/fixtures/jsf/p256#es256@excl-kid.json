@@ -1,0 +1,10 @@
+{
+  "mySignedData": "something",
+  "myUnsignedData": "something else",
+  "signature": {
+    "algorithm": "ES256",
+    "keyId": "example.com:p256",
+    "excludes": ["myUnsignedData"],
+    "value": "mdSUf0_b66KuLB1_vAxlBDJJFXi1WZfKPBJRAY8hrx-u4W5S1-nhx6L66pHvbIjYppReK2xgmj-NTcXDJfek3A"
+  }
+}

@@ -53,3 +53,9 @@ Runtime libraries (installed from npm, under their own licences): ajv and
 ajv-formats (MIT), packageurl-js (MIT), spdx-expression-parse (MIT),
 spdx-license-ids (CC0-1.0), React (MIT), JSZip (MIT or GPL-3.0, used under
 MIT).
+
+JSF and JCS test vectors - https://github.com/cyberphone/openkeystore,
+https://github.com/cyberphone/json-canonicalization
+Copyright 2018 Anders Rundgren. Licensed under the Apache License, Version 2.0.
+Used unchanged as test fixtures in packages/checker/test/fixtures/jsf and
+packages/checker/test/fixtures/jcs.

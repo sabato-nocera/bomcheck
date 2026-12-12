@@ -1,6 +1,6 @@
 # bomcheck example BOMs
 
-This folder contains 122 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
+This folder contains 117 example files for trying bomcheck. They were built by **category partition** (Ostrand & Balcer, 1988). The parameters are a BOM's properties under the **CycloneDX 1.7** standard and the **CISA 2026 Minimum Elements** data fields. Each property is split into choices: the normal case, edge cases and errors.
 
 `catalog.csv` (also `catalog.json`) lists every file with its expected outcome and the outcome bomcheck actually produced. The `matches` column says whether the two agree.
 
@@ -42,7 +42,7 @@ All other choices are tested by changing exactly one choice of R00.
 
 | CISA element | Choices |
 |---|---|
-| SBOM Author | `metadata.authors` (normal) · `metadata.manufacturer` · tools only · supplier only · placeholder · empty · declared unknown (marker) |
+| SBOM Author | `metadata.authors` (normal) · `metadata.manufacturer` · tools only · supplier only · placeholder · empty · NOASSERTION |
 | SBOM Author Signature | absent (normal; reported, not scored) · JSF signature present [single] |
 | SBOM Generation Context | phase "build" (normal) · "pre-build" · custom lifecycle · missing · empty list |
 | SBOM Timestamp | UTC (normal) · with offset · in the future · missing · no time zone [error] · date only [error] |
@@ -53,12 +53,12 @@ All other choices are tested by changing exactly one choice of R00.
 
 | CISA element | Choices |
 |---|---|
-| Component Producer | `manufacturer` (normal) · `authors` · deprecated `author` · supplier only · missing · placeholder · NOASSERTION · withheld (marker) |
+| Component Producer | `manufacturer` (normal) · `authors` · deprecated `author` · supplier only · missing · placeholder · NOASSERTION |
 | Component Name | present (normal) · empty |
-| Component Version | semantic version (normal) · non-semantic (hardware revision) · missing · empty · placeholder · NOASSERTION · only a versionRange · withheld (marker) |
-| Component Identifiers | PURL (normal) · invalid PURL · CPE 2.3 · CPE 2.2 · malformed CPE · SWID · OmniBOR · SWHID · device property `cdx:device:sku` · missing · PURL/version mismatch (note only) |
-| Component Hash | SHA-256 (normal) · SHA-512 · SHA3-256 · MD5 only · SHA-1 + SHA-256 · BLAKE3 only · wrong length · all zeros · not hexadecimal [error] · missing · declared unknown (marker) |
-| Component License | SPDX expression (normal) · SPDX id · name + URL · name only · NOASSERTION · invalid expression · deprecated SPDX id (note only) · LicenseRef · missing · declared not applicable · declared unknown |
+| Component Version | semantic version (normal) · non-semantic · missing · empty · placeholder · NOASSERTION · only a versionRange |
+| Component Identifiers | PURL (normal) · invalid PURL · CPE 2.3 · CPE 2.2 · malformed CPE · SWID · OmniBOR · SWHID · device property `cdx:device:sku` · missing · PURL version different from the component version (not checked) |
+| Component Hash | SHA-256 (normal) · SHA-512 · SHA3-256 · MD5 only · SHA-1 + SHA-256 · BLAKE3 only · wrong length · all zeros · not hexadecimal [error] · missing |
+| Component License | SPDX expression (normal) · SPDX id · name + URL · name only · NOASSERTION · NONE · invalid expression · deprecated SPDX id · LicenseRef · missing |
 | Component Dependency Relationship | entry in `dependencies` (normal) · listed only in another component's `dependsOn` · in no relationship · no bom-ref · declared incomplete in `compositions` · unreachable from the product (note only) |
 
 ### 5. Component types and structure
@@ -66,22 +66,22 @@ All other choices are tested by changing exactly one choice of R00.
 | Category | Choices |
 |---|---|
 | Structure | product in `metadata.component` with components (normal) · no `metadata.component` · empty components list · nested components · duplicate component · no `compositions` |
-| Type | firmware, operating system, library, driver, device, ML model, dataset (normal) · type missing [error] · cryptographic asset · CPE part not matching the type (note only) |
+| Type | firmware, operating system, library, driver, ML model, dataset (normal) · device (in C23 and the scenarios) · type missing [error] · cryptographic asset |
 
 ### 6. Scenarios
 
 These frames combine several choices, the way student projects tend to:
 
 - **X01**: typical generator output, with suppliers instead of producers, no lifecycle, and missing hashes and identifiers.
-- **X02**: a hardware-only BOM whose hashes and licences are declared unknown.
-- **X03**: the same hardware with licences declared not applicable.
+- **X02**: a hardware-only BOM. Hardware has no hash, and CycloneDX cannot declare a hash unknown, so it is not compliant.
+- **X03**: a microcontroller whose licence is declared not applicable with `NONE`.
 - **X04**: an AI model and a dataset without identifiers.
 - **X05**: a large BOM with 3,000 extra libraries, to test performance.
 
 ## Reference frames
 
-- **R00** is the base: a smart thermostat with firmware, FreeRTOS, mbedtls, a sensor driver, an ESP32-S3, an ML model and a dataset. Every CISA field is satisfied. The device hashes and licences are declared unknown, so it is compliant but not 100% complete.
-- **R01** is software only, with every field asserted, so it scores 100 for completeness.
+- **R00** is the base: the firmware of a smart thermostat, with FreeRTOS, mbedtls, a sensor driver, an ML model and a dataset. Every CISA field is asserted.
+- **R01** declares some values unknown with `NOASSERTION`, so it is compliant but not 100% complete.
 
 ## Files
 

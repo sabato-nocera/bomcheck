@@ -54,28 +54,6 @@ export function isBlank(value: unknown): boolean {
   return false;
 }
 
-/** Domains reserved for documentation and testing (RFC 2606, RFC 6761). */
-export function isReservedDomain(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/\.$/, '');
-  if (h === 'localhost') return true;
-  if (['example.com', 'example.net', 'example.org'].includes(h)) return true;
-  if (h.endsWith('.example.com') || h.endsWith('.example.net') || h.endsWith('.example.org')) return true;
-  return h.endsWith('.example') || h.endsWith('.test') || h.endsWith('.invalid') || h.endsWith('.localhost');
-}
-
-/** True when a URL or e-mail address points at a reserved documentation domain. */
-export function usesReservedDomain(value: string): boolean {
-  const v = value.trim();
-  const at = v.lastIndexOf('@');
-  if (at > 0 && !v.includes('://')) return isReservedDomain(v.slice(at + 1));
-  try {
-    const u = new URL(v);
-    return isReservedDomain(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
 export function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
@@ -137,7 +115,3 @@ export function pathToPointer(path: string): string {
   return tokens.map((t) => '/' + t.replace(/~/g, '~0').replace(/\//g, '~1')).join('');
 }
 
-/** Normalise a field name for marker matching: lower case, no spaces, hyphens or underscores. */
-export function normaliseKey(value: string): string {
-  return value.toLowerCase().replace(/[\s_\-.]/g, '');
-}

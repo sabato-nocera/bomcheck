@@ -1,11 +1,10 @@
 // Result types for bomcheck.
 // A "field" is one CISA 2026 data field, either at document level or for one component.
 
-/** The eight states a CISA data field can be in. */
+/** The seven states a CISA data field can be in. */
 export type FieldState =
   | 'asserted' // a value that passes the format checks
   | 'declared-unknown' // the author states the value is unknown to them
-  | 'declared-withheld' // the author states the value is known but deliberately not given
   | 'declared-not-applicable' // the author states the field does not apply (not a CISA 2026 option)
   | 'placeholder' // a value that declares nothing, e.g. "TBD", "N/A", an example.com address
   | 'invalid' // a value that is present but malformed or not acceptable
@@ -15,7 +14,6 @@ export type FieldState =
 export const FIELD_STATES: FieldState[] = [
   'asserted',
   'declared-unknown',
-  'declared-withheld',
   'declared-not-applicable',
   'placeholder',
   'invalid',
@@ -23,21 +21,8 @@ export const FIELD_STATES: FieldState[] = [
   'missing',
 ];
 
-/** States that satisfy a CISA 2026 element (CISA allows explicit unknown and withheld information). */
-export const PASSING_STATES: ReadonlySet<FieldState> = new Set<FieldState>([
-  'asserted',
-  'declared-unknown',
-  'declared-withheld',
-]);
-
-export type MarkerKind = 'unknown' | 'withheld' | 'not-applicable';
-
-export interface Marker {
-  kind: MarkerKind;
-  reason?: string;
-  /** JSON path of the property that carries the marker. */
-  source: string;
-}
+/** States that satisfy a CISA 2026 element (CISA allows information explicitly declared unknown). */
+export const PASSING_STATES: ReadonlySet<FieldState> = new Set<FieldState>(['asserted', 'declared-unknown']);
 
 export type Severity = 'error' | 'warning' | 'info';
 
@@ -51,7 +36,7 @@ export interface Diagnostic {
 
 export interface FieldResult {
   state: FieldState;
-  /** How the value was given, e.g. "spdx-id", "name+url", "purl", "sentinel:NOASSERTION", "marker". */
+  /** How the value was given, e.g. "spdx-id", "name+url", "purl", "sentinel:NOASSERTION". */
   form: string;
   /** JSON path where the field is (or would be). Omitted for asserted fields to keep results small. */
   path?: string;
@@ -59,7 +44,6 @@ export interface FieldResult {
   value?: string;
   /** Neutral diagnostics: what was found and where; no advice. Omitted when empty. */
   messages?: string[];
-  marker?: Marker;
   line?: number;
 }
 
@@ -103,8 +87,22 @@ export interface ComponentResult {
   /** True for metadata.component, the product the BOM describes. */
   isTarget: boolean;
   fields: Record<ComponentElementId, FieldResult>;
-  /** Warnings and notes that do not change a field's state. */
-  notes: Diagnostic[];
+}
+
+/** What the top-level signature check found, signer by signer. */
+export interface SignatureInfo {
+  form: 'single' | 'signers' | 'chain';
+  signers: {
+    ok: boolean;
+    /** False when the BOM gives no public key or certificate to verify with. */
+    verifiable: boolean;
+    algorithm?: string;
+    /** SHA-256 of the key's RFC 7638 thumbprint input, hex. */
+    fingerprint?: string;
+    /** Common name of the signing certificate, when one is given. */
+    subject?: string;
+    problem?: string;
+  }[];
 }
 
 export type StateCounts = Record<FieldState, number>;
@@ -113,11 +111,11 @@ export interface ElementSummary {
   id: ElementId;
   label: string;
   level: 'document' | 'component';
-  /** Whether the element counts towards the scores (the signature does not). */
+  /** Whether the element counts towards the scores (all CISA 2026 elements do). */
   scored: boolean;
   /** 1 for document-level elements; number of components for component-level elements. */
   total: number;
-  /** Items in a passing state (asserted, declared unknown, declared withheld). */
+  /** Items in a passing state (asserted or declared unknown). */
   pass: number;
   /** Items in the asserted state. */
   asserted: number;
@@ -160,15 +158,17 @@ export interface CheckResult {
   byType: Record<string, { components: number; elements: Record<ComponentElementId, StateCounts> }>;
   /** Null when checking stopped before the data fields. */
   scores: {
-    /** 0–100: share of required CISA elements satisfied (asserted, declared unknown or withheld count). */
+    /** 0–100: share of required CISA elements satisfied (asserted or declared unknown count). */
     compliance: number;
     /** 0–100: same, but only asserted values count. */
     completeness: number;
   } | null;
   /** Conforms to CycloneDX 1.7, lists components, and every scored element is satisfied for every item. */
   compliant: boolean;
-  /** Document-level diagnostics (duplicates, graph problems, completeness declarations, markers). */
+  /** Why checking stopped at stage 1 or 2 (JSON or CycloneDX 1.7 problems). Empty otherwise. */
   diagnostics: Diagnostic[];
+  /** The top-level signature, signer by signer; null when there is none or checking stopped. */
+  signature: SignatureInfo | null;
   /** Completeness declarations found in compositions. */
   compositions: { aggregate: string; scope: string }[];
   stats: { components: number; targetPresent: boolean; nestedComponents: number };

@@ -1,10 +1,10 @@
 // bomcheck: checks a CycloneDX 1.7 JSON BOM against its schema and the CISA 2026
 // Minimum Elements data fields. Pure function; runs in browsers and in Node.
-import type { CheckOptions, CheckResult, ComponentResult, Diagnostic, FieldResult } from './types.js';
+import type { CheckOptions, CheckResult, ComponentResult, FieldResult } from './types.js';
 import { validateSchema } from './schema.js';
-import { checkDocument } from './document.js';
+import { checkDocument, checkSignature } from './document.js';
 import { checkComponent, collectComponents } from './components.js';
-import { buildGraph, collectServiceRefs, reachableFrom } from './graph.js';
+import { buildGraph, collectServiceRefs } from './graph.js';
 import { buildSummaries } from './scores.js';
 import { lineIndex } from './lines.js';
 import { asObject, asString, pathToPointer } from './text.js';
@@ -17,7 +17,8 @@ export { DOCUMENT_ELEMENTS, COMPONENT_ELEMENTS, UNSCORED } from './scores.js';
 export { DOCUMENT_LABELS, REQUIRED_SPEC_VERSION } from './document.js';
 export { COMPONENT_LABELS, categoryOf } from './components.js';
 export { warmUpSchema } from './schema.js';
-export { MARKER_NAMESPACE } from './markers.js';
+export { canonicalize, signBom, generateSigningKey, keyFingerprint, shortFingerprint, verifyBomSignature, APPROVED_ALGORITHMS } from './signature.js';
+export type { SigningKey } from './signature.js';
 export { summarizeForStorage } from './summary.js';
 export type { StoredSummary } from './summary.js';
 
@@ -56,6 +57,7 @@ function emptyResult(bytes: number, sha256: string | undefined, now: Date, stopp
     scores: null,
     compliant: false,
     diagnostics: [],
+    signature: null,
     compositions: [],
     stats: { components: 0, targetPresent: false, nestedComponents: 0 },
   };
@@ -83,8 +85,9 @@ function addLineNumbers(text: string, result: CheckResult): void {
  *      dependency references that resolve);
  *   3. data fields: the CISA 2026 Minimum Elements for the document and every component.
  * Pass the file text (preferred: enables line numbers and exact byte size) or a parsed object.
+ * Asynchronous because the signature is verified with Web Crypto.
  */
-export function checkBom(input: string | unknown, options: CheckOptions = {}): CheckResult {
+export async function checkBom(input: string | unknown, options: CheckOptions = {}): Promise<CheckResult> {
   const now = options.now ?? new Date();
   // A UTF-8 byte order mark is not part of the JSON text (browsers drop it when decoding).
   const text = typeof input === 'string' ? input.replace(/^\uFEFF/, '') : undefined;
@@ -143,56 +146,10 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
   }
 
   // Stage 3: CISA 2026 data fields.
-  const doc = checkDocument(obj, now);
-  const diagnostics: Diagnostic[] = [...doc.diagnostics, ...graph.diagnostics];
-  const components: ComponentResult[] = [];
-  raws.forEach((rc, i) => {
-    const { result, diagnostics: d } = checkComponent(rc, i, graph);
-    components.push(result);
-    diagnostics.push(...d);
-  });
-
-  // Coverage: components the target cannot reach through dependsOn.
+  const sig = await checkSignature(obj);
+  const doc = checkDocument(obj, now, sig.field);
+  const components: ComponentResult[] = raws.map((rc, i) => checkComponent(rc, i, graph).result);
   const target = components.find((c) => c.isTarget);
-  if (target?.bomRef && graph.entries.has(target.bomRef)) {
-    const reach = reachableFrom(graph, target.bomRef);
-    for (const c of components) {
-      if (c.isTarget || !c.bomRef || reach.has(c.bomRef)) continue;
-      c.notes.push({
-        severity: 'warning',
-        code: 'unreachable',
-        message: `Not reachable from the target component (${target.name ?? 'metadata.component'}) through dependencies.`,
-        path: c.path,
-      });
-    }
-  }
-
-  // Duplicate components (CISA allows several instances only when their metadata differ).
-  const seen = new Map<string, string>();
-  for (const c of components) {
-    const purl = asString((raws[c.index]!.obj as Record<string, unknown>).purl);
-    const key = purl ? `purl:${purl}` : c.name ? `nv:${c.type ?? ''}|${c.name}|${c.version ?? ''}` : undefined;
-    if (!key) continue;
-    const first = seen.get(key);
-    if (first) {
-      diagnostics.push({
-        severity: 'warning',
-        code: 'duplicate-component',
-        message: `${c.path} repeats ${purl ? `the PURL ${purl}` : `"${c.name}${c.version ? '@' + c.version : ''}"`} already listed at ${first}.`,
-        path: c.path,
-      });
-    } else seen.set(key, c.path);
-  }
-
-  if (!target) {
-    diagnostics.push({ severity: 'warning', code: 'no-target', message: 'metadata.component (the product the BOM describes) is not present.', path: 'metadata.component' });
-  }
-  if (components.length === 0) {
-    diagnostics.push({ severity: 'error', code: 'no-components', message: 'The BOM lists no components.', path: 'components' });
-  }
-  if (graph.compositions.length === 0) {
-    diagnostics.push({ severity: 'info', code: 'no-compositions', message: 'No completeness declaration (compositions) is present.', path: 'compositions' });
-  }
 
   const summaries = buildSummaries(doc.fields, components);
   const allPass = summaries.elements.filter((e) => e.scored).every((e) => e.pass === e.total);
@@ -207,7 +164,8 @@ export function checkBom(input: string | unknown, options: CheckOptions = {}): C
     components,
     ...summaries,
     compliant,
-    diagnostics,
+    diagnostics: [],
+    signature: sig.info,
     compositions: graph.compositions,
     stats: {
       components: components.length,

@@ -22,12 +22,13 @@ export interface StoredSummary {
   /** Same as byCategory, per CycloneDX component type (at most 40 types). */
   byType: Record<string, { components: number; elements: Record<string, StateCounts> }>;
   diagnostics: { error: number; warning: number; info: number };
+  /** Fingerprints of the keys that signed the BOM (verified or not). */
+  signatureKeys?: string[];
 }
 
 export function summarizeForStorage(r: CheckResult): StoredSummary {
   const diag = { error: 0, warning: 0, info: 0 };
   for (const d of r.diagnostics) diag[d.severity]++;
-  for (const c of r.components) for (const n of c.notes) diag[n.severity]++;
   const documentStates: StoredSummary['documentStates'] = {};
   for (const [k, f] of Object.entries(r.document ?? {})) documentStates[k] = { state: f.state, form: f.form };
   return {
@@ -48,5 +49,6 @@ export function summarizeForStorage(r: CheckResult): StoredSummary {
     byCategory: r.byCategory,
     byType: Object.fromEntries(Object.entries(r.byType).slice(0, 40)),
     diagnostics: diag,
+    signatureKeys: r.signature?.signers.map((x) => x.fingerprint).filter((x): x is string => !!x),
   };
 }

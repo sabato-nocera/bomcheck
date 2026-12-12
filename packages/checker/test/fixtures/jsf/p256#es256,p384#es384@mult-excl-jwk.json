@@ -1,0 +1,26 @@
+{
+  "mySignedData": "something",
+  "myUnsignedData": "something else",
+  "signature": {
+    "signers": [{
+      "algorithm": "ES256",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "6BKxpty8cI-exDzCkh-goU6dXq3MbcY0cd1LaAxiNrU",
+        "y": "mCbcvUzm44j3Lt2b5BPyQloQ91tf2D2V-gzeUxWaUdg"
+      },
+      "value": "3SeOe-j0Q_6mBGevBF9PGuxbHxSMOvu0prInjWcFoBEfhBAG3G8kv9YQvsYO0tqtWt1j_lgJ1d2UFwknAim3GA"
+    },{
+      "algorithm": "ES384",
+      "publicKey": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "o4lIdIXzdJro4jU9g-2q-__i5WcutpJaWwOeSgKL8x6nxKWOPD5rH-POQhJ79l6t",
+        "y": "MLnyLIGdTO2feJkCW3rWWKG3elhi1Zmbp068Ejb_1LuI-2cNQsRUqb16TfK588_N"
+      },
+      "value": "25V2ch0KaeHUrQPByBxR-D0ZYM5nlu6NTV2EVaZYnCbNoOZEhjXVnBKmRUdJn_8N76uLmsZ35k-mdppu3kmAmwztgkHmytQT28qkX3wIeKWc8wy9wMbxaYGMfxZaC_vs"
+    }],
+    "excludes": ["myUnsignedData"]
+  }
+}

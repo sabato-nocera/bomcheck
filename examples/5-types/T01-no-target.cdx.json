@@ -118,29 +118,6 @@
       ]
     },
     {
-      "type": "device",
-      "bom-ref": "mcu",
-      "name": "ESP32-S3",
-      "version": "v0.2",
-      "manufacturer": {
-        "name": "Espressif Systems"
-      },
-      "cpe": "cpe:2.3:h:espressif:esp32-s3:v0.2:*:*:*:*:*:*:*",
-      "licenses": [
-        {
-          "license": {
-            "name": "NOASSERTION"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:unknown",
-          "value": "hashes: hardware part"
-        }
-      ]
-    },
-    {
       "type": "machine-learning-model",
       "bom-ref": "model",
       "name": "setpoint-predictor",
@@ -171,6 +148,7 @@
       "manufacturer": {
         "name": "Team Thermo"
       },
+      "purl": "pkg:generic/home-temperature-2025@2025-12",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -182,12 +160,6 @@
           "license": {
             "id": "CC-BY-4.0"
           }
-        }
-      ],
-      "properties": [
-        {
-          "name": "bomcheck:withheld",
-          "value": "identifiers: internal dataset id"
         }
       ]
     }
@@ -215,10 +187,6 @@
       "dependsOn": []
     },
     {
-      "ref": "mcu",
-      "dependsOn": []
-    },
-    {
       "ref": "model",
       "dependsOn": [
         "dataset"
@@ -233,9 +201,17 @@
     {
       "aggregate": "complete",
       "assemblies": [
-        "fw",
-        "mcu"
+        "fw"
       ]
     }
-  ]
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKey": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "UTc3KrBHyq5SmVCsAbUFO5nwpqXaQ7nVZp7zmOeaqpI"
+    },
+    "value": "T6LLFVRsFZ9n08-VKlMCh0AH6DgtYS_BoQJHdN9ofXrfW2h0oCIBHDNhDYjANFiG5e1nVCgviWvswhtnhpTbAg"
+  }
 }
