@@ -22,7 +22,7 @@ The [examples](examples) folder holds 133 example BOMs, built by category partit
 
 All fields are required. After each saved submission the form starts empty again, except for the group name and number, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case and leading zeros (`red` and `08` give `RED_8`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
 
-While bomcheck checks and saves a submission, the page says to wait and to keep the page open until the receipt appears, and the browser asks for confirmation if the page is closed or reloaded.
+While bomcheck checks and saves a submission, the page says only that it is checking the BOM, asks students to wait and to keep the page open until the result appears, and the browser asks for confirmation if the page is closed or reloaded.
 
 ## What students see
 

@@ -25,7 +25,8 @@ import {
 } from './submit';
 
 type Step = 'idle' | 'checking' | 'saving';
-const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and signing your BOM…', saving: 'Saving your submission on the course server…' };
+// Both steps are shown to students as checking.
+const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking your BOM…', saving: 'Checking your BOM…' };
 
 const USED_LLM: [boolean, string][] = [
   [true, 'Yes'],
@@ -382,7 +383,7 @@ export function App() {
       </div>
       {busy && (
         <div className="wait-notice" role="status">
-          <strong>Please wait, and keep this page open.</strong> bomcheck is {step === 'checking' ? 'checking your BOM' : 'saving your submission on the course server'}. This usually takes a few seconds, and up to a minute for a large file. Do not close, reload or leave this page until the receipt appears below.
+          <strong>Please wait, and keep this page open.</strong> bomcheck is checking your BOM. This usually takes a few seconds, and up to a minute for a large file. Do not close, reload or leave this page until the result appears below.
         </div>
       )}
       {failureBox}
