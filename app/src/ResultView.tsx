@@ -146,7 +146,7 @@ export function StoppedView({ result }: { result: CheckResult }) {
             Schema errors <span className="muted">({result.schema.errorCount})</span>
           </h4>
           <p className="small muted">Line numbers refer to the file you selected. Fixing the first error often removes several later ones.</p>
-          <ul className="schema-errors">
+          <ul className="schema-errors" tabIndex={0} aria-label="Schema errors">
             {shown.map((e, i) => (
               <li key={i}>
                 <span className="mono muted">{e.line !== undefined ? `line ${e.line}` : 'top level'}</span> <span className="mono">{e.path}</span>: {e.message}

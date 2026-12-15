@@ -1,6 +1,6 @@
 # bomcheck
 
-bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A group of students submits a CycloneDX 1.7 JSON BOM, together with what they changed since their previous check and why, and whether the version was produced by an LLM (then also which LLM and version, the conversation and its link) or edited by hand. bomcheck validates the file against the official CycloneDX 1.7 JSON schema, checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI), and saves the submission on the course's storage.
+bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A group of students submits a CycloneDX 1.7 JSON BOM and says whether they used the LLM to produce that version (if so, they also give the conversation and its link). bomcheck validates the file against the official CycloneDX 1.7 JSON schema, checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI), and saves the submission on the course's storage.
 
 bomcheck works in three stages and stops at the first that fails:
 1. Is the file valid JSON?
@@ -15,13 +15,14 @@ The [examples](examples) folder holds 133 example BOMs, built by category partit
 
 ## The form
 
-1. **Group ID**, written `COLOR_N` (e.g. `BLUE_4`)
+1. **Group name**, the group's colour (e.g. `SAFFRON`), and **Group number** (e.g. `8`). The page joins them into the group ID `SAFFRON_8` and shows it under the form.
 2. **BOM file** (up to 10 MB)
-3. **What did you change since your previous check and why?** (up to 1,000 characters)
-4. **How was this version produced?** Generated or changed by the LLM, or edited by hand. The page reminds students that if they changed the LLM's output by hand, they submit the LLM's output first, as it is, and then their edited version.
-5. Only for a version produced by the LLM, and shown only then: **LLM** (e.g. ChatGPT), **LLM version** (e.g. GPT-5), **Link to the LLM conversation**, and **the LLM conversation**, pasted whole (up to 10 MB).
+3. **Did you use the LLM to produce this version?** Yes (the LLM generated or changed it) or No (edited by hand). The page reminds students that if they changed the LLM's output by hand, they submit the LLM's output first, as it is (Yes), and then their edited version (No).
+4. Only after Yes, and shown only then: **Link to the LLM conversation** and **the LLM conversation**, pasted whole (up to 10 MB). Every group uses the same LLM, so the form does not ask which.
 
-All fields are required. After each saved submission the form starts empty again, except for the group ID, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case, spaces, hyphens and leading zeros (`blue 4`, `Blue-4` and `BLUE_04` are all `BLUE_4`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
+All fields are required. After each saved submission the form starts empty again, except for the group name and number, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case and leading zeros (`saffron` and `08` give `SAFFRON_8`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
+
+While bomcheck checks and saves a submission, the page says to wait and to keep the page open until the receipt appears, and the browser asks for confirmation if the page is closed or reloaded.
 
 ## What students see
 
@@ -37,17 +38,16 @@ All fields are required. After each saved submission the form starts empty again
 
 For each submission, in the lecturer's Drive, `bomcheck submissions/<GROUP>/<date time> #<number>/`, one file per field of the form:
 
-- `group.txt`: the group ID
+- `group.txt`: the group ID (name and number joined, e.g. `SAFFRON_8`)
 - `bom-original_<file name>`: the BOM file exactly as selected, byte for byte
 - `bom-signed.cdx.json`: the BOM as signed by bomcheck (when it could be signed)
-- `change.txt`: what changed and why
-- `produced-by.txt`: `LLM` or `by hand`
-- `llm.txt`, `llm-version.txt`, `conversation-link.txt`, `conversation.txt`: only for versions produced by the LLM
+- `used-llm.txt`: `yes` or `no`
+- `conversation-link.txt`, `conversation.txt`: only when the LLM was used
 - `result.json`: the full result shown to the students
 - `result-summary.txt`: the same result in plain text (stages, scores, the 17 elements and what to fix)
 - `submission.json`: all of the above in one file for scripts, with the file hashes, the server's time and number, and bomcheck's version, rules and build
 
-and one row in the index spreadsheet (group, number, time, stage reached, scores, how produced, what changed and why, LLM, LLM version, link, hashes, version, rules, build, and a link to the folder). Every submission is stored, including files that stop at stage 1 or 2. Nothing else is recorded: no IP addresses, no browser details, no page events.
+and one row in the index spreadsheet (group, number, time, stage reached, scores, whether the LLM was used, the link, the conversation's length, hashes, version, rules, build, and a link to the folder). Every submission is stored, including files that stop at stage 1 or 2. Nothing else is recorded: no IP addresses, no browser details, no page events.
 
 ## Publishing
 
@@ -64,7 +64,7 @@ npm run dev:server   # a local stand-in for the storage service (see server/dev-
 npm -w app run dev   # local dev server for the page
 ```
 
-`app/public/config.json` holds the address of the course's real storage service. To try the page locally without writing to it, run `npm run dev:server`, build the page, set `"submitUrl": "http://127.0.0.1:4180/exec"` in `app/dist/config.json` (the built copy, not the committed one), serve it with `npm -w app run preview`, and use the group ID `BLUE_4`, `RED_2` or any `DEMO_N`.
+`app/public/config.json` holds the address of the course's real storage service. To try the page locally without writing to it, run `npm run dev:server`, build the page, set `"submitUrl": "http://127.0.0.1:4180/exec"` in `app/dist/config.json` (the built copy, not the committed one), serve it with `npm -w app run preview`, and use the group `BLUE` 4, `RED` 2 or `DEMO` with any number.
 
 ## Licence
 

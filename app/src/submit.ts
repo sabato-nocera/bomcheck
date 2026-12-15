@@ -10,22 +10,18 @@ import type { CheckResult, StoredSummary } from '@bomcheck/checker/meta';
 
 export const MAX_BOM_BYTES = 10 * 1024 * 1024;
 export const MAX_CONVERSATION_BYTES = 10 * 1024 * 1024;
-export const MAX_CHANGE_CHARS = 1000;
-export const MAX_LLM_CHARS = 100;
 export const MAX_LINK_CHARS = 2000;
 
-export type ProducedBy = 'llm' | 'manual';
-
 /** The submission format; the storage service refuses other versions (an old page in a browser cache). */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 export interface SubmissionPayload {
   /** Generated once per check; a retry of the same check reuses it, so the service saves it once. */
   clientId: string;
-  /** The group ID as typed; the service normalizes it. */
+  /** The group name and number as typed, joined with "_"; the service normalizes them. */
   group: string;
-  /** The LLM fields are empty for a version edited by hand. */
-  form: { change: string; producedBy: ProducedBy; llm: string; llmVersion: string; link: string; conversation: string };
+  /** The link and the conversation are empty when the LLM was not used. */
+  form: { usedLlm: boolean; link: string; conversation: string };
   file: { name: string; bytes: number; sha256: string; encoding: 'gzip+base64' | 'base64'; data: string };
   signed: { sha256: string; text: string } | null;
   notSigned: string[] | null;
@@ -75,6 +71,12 @@ export function normalizeGroup(s: string): string {
 
 /** Whether a normalized ID has the COLOR_N shape (it may still not be a group of the course). */
 export const groupLooksValid = (id: string) => /^[A-ZÀ-Þ]+_\d+$/.test(id);
+
+/** The group name is a colour: letters only. */
+export const groupNameLooksValid = (s: string) => /^[A-Za-z\u00C0-\u00FF]+$/.test(s.trim());
+
+/** The group number: digits only. */
+export const groupNumberLooksValid = (s: string) => /^\d{1,5}$/.test(s.trim());
 
 export const isWebLink = (s: string) => s.length <= MAX_LINK_CHARS && /^https?:\/\/\S+$/i.test(s);
 

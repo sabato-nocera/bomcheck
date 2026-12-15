@@ -265,3 +265,31 @@ describe('r8 rule changes', () => {
     expect((await checkBom(JSON.stringify(b), { now: NOW })).components.find((x) => x.name === 'mbedtls')!.fields.license.state).toBe('declared-unknown');
   });
 });
+
+describe('the pre-signing scan scales to large files', () => {
+  // A 10 MB BOM with 12,000 components took minutes in r8 (line numbers were recomputed from the
+  // start of the file for every property name); it must take well under a second or two.
+  const component = (i: number) => `    { "type": "library", "bom-ref": "lib-${i}", "name": "lib-${i}", "version": "1.${i % 50}.${i % 7}", "purl": "pkg:pypi/lib-${i}@1.0" }`;
+  const big = `{\n  "bomFormat": "CycloneDX",\n  "components": [\n${Array.from({ length: 60000 }, (_, i) => component(i)).join(',\n')}\n  ]\n}\n`;
+  it('scans a ~7 MB file quickly and still finds duplicates with the right lines', () => {
+    const withDup = big.replace('"name": "lib-59990",', '"name": "lib-59990", "name": "again",');
+    const t0 = performance.now();
+    const r = scanJson(withDup);
+    const ms = performance.now() - t0;
+    expect(big.length).toBeGreaterThan(6_000_000);
+    expect(ms).toBeLessThan(3000);
+    expect(r.error).toBeUndefined();
+    expect(r.duplicateKeys).toHaveLength(1);
+    const line = withDup.slice(0, withDup.indexOf('"name": "again"')).split('\n').length;
+    expect(r.duplicateKeys[0]!.line).toBe(line);
+    expect(r.duplicateKeys[0]!.firstLine).toBe(line);
+    expect(r.duplicateKeys[0]!.message).toBe(`"name" appears twice in the same object (lines ${line} and ${line}); only the last one is kept.`);
+  });
+  it('gives the same lines with CRLF and CR line endings', () => {
+    const small = '{\n  "a": 1,\n  "b": 2,\n  "a": 3\n}\n';
+    for (const eol of ['\r\n', '\r']) {
+      const r = scanJson(small.replace(/\n/g, eol));
+      expect(r.duplicateKeys.map((d) => [d.line, d.column, d.firstLine])).toEqual([[4, 3, 2]]);
+    }
+  });
+});

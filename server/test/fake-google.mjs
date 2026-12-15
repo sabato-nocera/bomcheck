@@ -204,6 +204,7 @@ export class FakeGoogle {
           return sheet;
         },
         getLastRow: () => sheet.rows.length,
+        getLastColumn: () => sheet.rows.reduce((m, r) => Math.max(m, r.reduce((k, v, j) => (v !== undefined && v !== null && v !== '' ? j + 1 : k), 0)), 0),
         setFrozenRows: (k) => {
           sheet.frozen = k;
           return sheet;
@@ -231,6 +232,10 @@ export class FakeGoogle {
               return out;
             },
             setFontWeight: () => range,
+            clearContent: () => {
+              for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (sheet.rows[r - 1 + i]) sheet.rows[r - 1 + i][c - 1 + j] = '';
+              return range;
+            },
           };
           return range;
         },

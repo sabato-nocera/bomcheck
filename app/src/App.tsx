@@ -7,14 +7,13 @@ import { resultSummaryText } from './summaryText';
 import { Notice, Spinner, formatBytes, formatTime } from './ui';
 import {
   MAX_BOM_BYTES,
-  MAX_CHANGE_CHARS,
   MAX_CONVERSATION_BYTES,
   MAX_LINK_CHARS,
-  MAX_LLM_CHARS,
   SubmitError,
   encodeEnvelope,
   encodeFile,
-  groupLooksValid,
+  groupNameLooksValid,
+  groupNumberLooksValid,
   isWebLink,
   loadSubmitUrl,
   normalizeGroup,
@@ -22,16 +21,15 @@ import {
   sha256Hex,
   utf8Length,
   type Envelope,
-  type ProducedBy,
   type Receipt,
 } from './submit';
 
 type Step = 'idle' | 'checking' | 'saving';
-const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and signing…', saving: 'Saving your submission…' };
+const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and signing your BOM…', saving: 'Saving your submission on the course server…' };
 
-const PRODUCED: [ProducedBy, string][] = [
-  ['llm', 'Generated or changed by the LLM'],
-  ['manual', 'Edited by hand'],
+const USED_LLM: [boolean, string][] = [
+  [true, 'Yes: the LLM generated or changed this version'],
+  [false, 'No: we edited it by hand'],
 ];
 
 /** One saved submission, as shown below the form. */
@@ -40,10 +38,8 @@ interface Current {
   receipt: Receipt;
   fileName: string;
   fileBytes: number;
-  sha256: string;
-  signed?: { sha256: string; bytes: number };
+  signed: boolean;
   notSigned?: string[];
-  change: string;
   result: CheckResult;
 }
 
@@ -73,15 +69,13 @@ let counter = 0;
 export function App() {
   const [submitUrl, setSubmitUrl] = useState<string | null | undefined>(undefined);
   // Kept between checks while the tab is open (in memory only).
-  const [group, setGroup] = useState('');
+  const [groupName, setGroupName] = useState('');
+  const [groupNumber, setGroupNumber] = useState('');
   // Cleared after each saved submission.
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
-  const [change, setChange] = useState('');
-  const [producedBy, setProducedBy] = useState<ProducedBy | null>(null);
-  // Only for versions produced by the LLM.
-  const [llm, setLlm] = useState('');
-  const [llmVersion, setLlmVersion] = useState('');
+  const [usedLlm, setUsedLlm] = useState<boolean | null>(null);
+  // Only when the LLM was used.
   const [link, setLink] = useState('');
   const [conversation, setConversation] = useState('');
 
@@ -99,6 +93,17 @@ export function App() {
     void loadSubmitUrl().then(setSubmitUrl);
   }, []);
 
+  // While checking or saving, the browser asks before the page is closed, reloaded or left.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
+
   /** Any edit makes a failed submission stale: the next attempt checks the form again. */
   const edited = () => {
     if (pending) setPending(null);
@@ -112,22 +117,22 @@ export function App() {
   };
 
   // ---------------------------------------------------------------- validation
-  const groupId = normalizeGroup(group);
-  const byLlm = producedBy === 'llm';
+  const groupOk = groupNameLooksValid(groupName) && groupNumberLooksValid(groupNumber);
+  const groupId = groupOk ? normalizeGroup(`${groupName}_${groupNumber}`) : '';
+  const byLlm = usedLlm === true;
   const conversationBytes = useMemo(() => utf8Length(conversation), [conversation]);
   const fieldError = {
-    group: group.trim() && !groupLooksValid(groupId) ? 'Write your group ID as COLOR_N, for example BLUE_4.' : '',
+    groupName: groupName.trim() && !groupNameLooksValid(groupName) ? 'Write only the colour, in letters, for example SAFFRON.' : '',
+    groupNumber: groupNumber.trim() && !groupNumberLooksValid(groupNumber) ? 'Write only the number, for example 8.' : '',
     file: file && file.size > MAX_BOM_BYTES ? `The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BOM_BYTES)}.` : '',
     link: byLlm && link.trim() && !isWebLink(link.trim()) ? 'Paste the whole link, starting with https://' : '',
     conversation: byLlm && conversationBytes > MAX_CONVERSATION_BYTES ? `The conversation is ${formatBytes(conversationBytes)}; the limit is ${formatBytes(MAX_CONVERSATION_BYTES)}.` : '',
   };
   const missing = [
-    !group.trim() && 'your group ID',
+    !groupName.trim() && 'your group name',
+    !groupNumber.trim() && 'your group number',
     !file && 'the BOM file',
-    !change.trim() && 'what you changed and why',
-    !producedBy && 'how this version was produced',
-    byLlm && !llm.trim() && 'the LLM',
-    byLlm && !llmVersion.trim() && 'the LLM version',
+    usedLlm === null && 'whether you used the LLM',
     byLlm && !link.trim() && 'the link to the conversation',
     byLlm && !conversation.trim() && 'the conversation',
   ].filter((x): x is string => !!x);
@@ -141,13 +146,10 @@ export function App() {
       const receipt = await sendSubmission(url, p.envelope);
       setCurrent({ ...p.shown, receipt });
       setPending(null);
-      // A new submission starts empty, except for the group ID.
+      // A new submission starts empty, except for the group name and number.
       setFile(null);
       setInputKey((k) => k + 1);
-      setChange('');
-      setProducedBy(null);
-      setLlm('');
-      setLlmVersion('');
+      setUsedLlm(null);
       setLink('');
       setConversation('');
       setFormOpen(false);
@@ -164,7 +166,7 @@ export function App() {
   };
 
   const submit = async () => {
-    if (!ready || !file || !producedBy || !submitUrl) return;
+    if (!ready || !file || usedLlm === null || !submitUrl) return;
     setFailure(null);
     setPending(null);
     setStep('checking');
@@ -172,11 +174,10 @@ export function App() {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sha256 = await sha256Hex(bytes);
       const out = await checkInWorker({ bytes, sha256 });
-      const llmPart = byLlm ? { llm: llm.trim(), llmVersion: llmVersion.trim(), link: link.trim(), conversation } : { llm: '', llmVersion: '', link: '', conversation: '' };
       const envelope = await encodeEnvelope({
         clientId: newId(),
-        group: group.trim(),
-        form: { change: change.trim(), producedBy, ...llmPart },
+        group: `${groupName.trim()}_${groupNumber.trim()}`,
+        form: byLlm ? { usedLlm: true, link: link.trim(), conversation } : { usedLlm: false, link: '', conversation: '' },
         file: await encodeFile(file.name, bytes, sha256),
         signed: out.signed ? { sha256: out.signed.sha256, text: out.signed.text } : null,
         notSigned: out.notSigned ?? null,
@@ -191,10 +192,8 @@ export function App() {
         n: ++counter,
         fileName: file.name,
         fileBytes: bytes.length,
-        sha256,
-        signed: out.signed ? { sha256: out.signed.sha256, bytes: out.signed.bytes } : undefined,
+        signed: !!out.signed,
         notSigned: out.notSigned,
-        change: change.trim(),
         result: out.result,
       };
       await save({ envelope, shown }, submitUrl);
@@ -251,23 +250,40 @@ export function App() {
         <Notice kind="error">bomcheck is not connected to the course server yet, so BOMs cannot be checked. (The server&rsquo;s address is missing from config.json.)</Notice>
       )}
 
-      <Field id="group" label="Group ID" hint="Your group's colour and number, for example BLUE_4." error={fieldError.group}>
-        <input
-          id="group"
-          type="text"
-          className="short"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={50}
-          value={group}
-          disabled={busy}
-          aria-describedby="group-hint"
-          onChange={(e) => {
-            edited();
-            setGroup(e.target.value);
-          }}
-        />
-      </Field>
+      <div className="field-row">
+        <Field id="group-name" label="Group name" hint="Your group's colour, for example SAFFRON." error={fieldError.groupName}>
+          <input
+            id="group-name"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={30}
+            value={groupName}
+            disabled={busy}
+            aria-describedby="group-name-hint"
+            onChange={(e) => {
+              edited();
+              setGroupName(e.target.value);
+            }}
+          />
+        </Field>
+        <Field id="group-number" label="Group number" hint="For example 8." error={fieldError.groupNumber}>
+          <input
+            id="group-number"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={5}
+            value={groupNumber}
+            disabled={busy}
+            aria-describedby="group-number-hint"
+            onChange={(e) => {
+              edited();
+              setGroupNumber(e.target.value);
+            }}
+          />
+        </Field>
+      </div>
 
       <Field id="bom-file" label="BOM file" error={fieldError.file}>
         <div className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`} {...dropHandlers}>
@@ -288,35 +304,21 @@ export function App() {
         </div>
       </Field>
 
-      <Field id="change" label="What did you change since your previous check and why?" hint="A sentence or two. If this is your first check, just say so.">
-        <textarea
-          id="change"
-          aria-describedby="change-hint"
-          maxLength={MAX_CHANGE_CHARS}
-          value={change}
-          disabled={busy}
-          onChange={(e) => {
-            edited();
-            setChange(e.target.value);
-          }}
-        />
-      </Field>
-
-      <fieldset className="choices" disabled={busy} aria-describedby="produced-hint">
-        <legend>How was this version produced?</legend>
-        <p className="hint" id="produced-hint">
-          If you changed the LLM&rsquo;s output by hand, submit the LLM&rsquo;s output first, as it is, then submit your edited version.
+      <fieldset className="choices" disabled={busy} aria-describedby="used-llm-hint">
+        <legend>Did you use the LLM to produce this version?</legend>
+        <p className="hint" id="used-llm-hint">
+          If you changed the LLM&rsquo;s output by hand, first submit the LLM&rsquo;s output as it is (Yes), then your edited version (No).
         </p>
-        {PRODUCED.map(([value, label]) => (
-          <label key={value} className="radio">
+        {USED_LLM.map(([value, label]) => (
+          <label key={String(value)} className="radio">
             <input
               type="radio"
-              name="produced-by"
-              value={value}
-              checked={producedBy === value}
+              name="used-llm"
+              value={value ? 'yes' : 'no'}
+              checked={usedLlm === value}
               onChange={() => {
                 edited();
-                setProducedBy(value);
+                setUsedLlm(value);
               }}
             />
             {label}
@@ -326,38 +328,6 @@ export function App() {
 
       {byLlm && (
         <div className="llm-part">
-          <Field id="llm" label="LLM" hint="For example: ChatGPT, Claude, Gemini.">
-            <input
-              id="llm"
-              type="text"
-              className="short"
-              maxLength={MAX_LLM_CHARS}
-              value={llm}
-              disabled={busy}
-              aria-describedby="llm-hint"
-              onChange={(e) => {
-                edited();
-                setLlm(e.target.value);
-              }}
-            />
-          </Field>
-
-          <Field id="llm-version" label="LLM version" hint="The model shown in the LLM, for example GPT-5.">
-            <input
-              id="llm-version"
-              type="text"
-              className="short"
-              maxLength={MAX_LLM_CHARS}
-              value={llmVersion}
-              disabled={busy}
-              aria-describedby="llm-version-hint"
-              onChange={(e) => {
-                edited();
-                setLlmVersion(e.target.value);
-              }}
-            />
-          </Field>
-
           <Field id="link" label="Link to the LLM conversation" hint="The conversation's share link, starting with https://" error={fieldError.link}>
             <input
               id="link"
@@ -379,7 +349,7 @@ export function App() {
           <Field
             id="conversation"
             label="The LLM conversation"
-            hint={`Copy the whole conversation so far and paste it here, not only the latest messages.${conversation ? ` (${formatBytes(conversationBytes)})` : ''}`}
+            hint="Copy the whole conversation so far and paste it here, not only the latest messages."
             error={fieldError.conversation}
           >
             <textarea
@@ -406,13 +376,18 @@ export function App() {
         ) : missing.length > 0 ? (
           <span className="muted small">Still needed: {missing.join(', ')}.</span>
         ) : (
-          groupLooksValid(groupId) && (
+          groupId && (
             <span className="small">
               You are submitting as <strong>{groupId}</strong>.
             </span>
           )
         )}
       </div>
+      {busy && (
+        <div className="wait-notice" role="status">
+          <strong>Please wait, and keep this page open.</strong> bomcheck is {step === 'checking' ? 'checking your BOM' : 'saving your submission on the course server'}. This usually takes a few seconds, and up to a minute for a large file. Do not close, reload or leave this page until the receipt appears below.
+        </div>
+      )}
       {failureBox}
     </section>
   );
@@ -421,7 +396,7 @@ export function App() {
   return (
     <>
       <header className="topbar">
-        <span className="brand">bomcheck</span>
+        <h1 className="brand">bomcheck</h1>
         <span className="muted small topbar-sub">CycloneDX 1.7 and the CISA 2026 Minimum Elements</span>
       </header>
       <main>
@@ -446,7 +421,7 @@ export function App() {
                 Saved as submission <strong>#{current.receipt.seq}</strong> for <strong>{current.receipt.group}</strong> at {new Date(current.receipt.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
               </Notice>
               <p className="small break">
-                <strong>{current.fileName}</strong> · {formatBytes(current.fileBytes)} · <span className="muted">change:</span> {current.change}
+                <strong>{current.fileName}</strong> · {formatBytes(current.fileBytes)}
               </p>
               {current.signed && <p className="small signed-note">✓ Signed by bomcheck. The signed copy is stored with your submission.</p>}
               {current.notSigned && (
@@ -462,14 +437,6 @@ export function App() {
                 </Notice>
               )}
               <ResultSummary result={current.result} />
-              <details className="small muted">
-                <summary>File details</summary>
-                <p className="mono break">your file: sha256 {current.sha256}</p>
-                {current.signed && <p className="mono break">signed copy: sha256 {current.signed.sha256}</p>}
-                <p>
-                  rules {current.result.tool.rules} · build {BUILD_LABEL}
-                </p>
-              </details>
             </section>
 
             {current.result.stoppedAt || !current.result.document ? (

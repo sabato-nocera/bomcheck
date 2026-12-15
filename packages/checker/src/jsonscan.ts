@@ -33,6 +33,32 @@ export function lineColumn(text: string, pos: number): { line: number; column: n
   return { line, column: pos - start + 1 };
 }
 
+/**
+ * lineColumn for many offsets in the same text: the line starts are found once (on the first
+ * call), then each offset is located by binary search. Same rules as lineColumn.
+ */
+export function lineIndex(text: string): (pos: number) => { line: number; column: number } {
+  let starts: number[] | undefined;
+  return (pos: number) => {
+    if (!starts) {
+      starts = [0];
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        if (c === 10 || (c === 13 && text.charCodeAt(i + 1) !== 10)) starts.push(i + 1);
+      }
+    }
+    // the last line start at or before pos (a break at index i counts when i < pos)
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid]! <= pos) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo + 1, column: pos - starts[lo]! + 1 };
+  };
+}
+
 /** The line containing an offset, shortened around the column when very long. */
 export function excerptAt(text: string, pos: number, width = 100): { excerpt: string; caret: number } {
   const start = Math.max(text.lastIndexOf('\n', pos - 1), text.lastIndexOf('\r', pos - 1)) + 1;
@@ -73,7 +99,9 @@ export function scanJson(text: string): ScanResult {
   const out: ScanResult = { duplicateKeys: [], inexactNumbers: [] };
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const n = text.length;
-  const problem = (pos: number, message: string): JsonProblem => ({ pos, ...lineColumn(text, pos), message });
+  // Positions become line numbers only when a problem is reported (one index for the whole text).
+  const lc = lineIndex(text);
+  const problem = (pos: number, message: string): JsonProblem => ({ pos, ...lc(pos), message });
   const fail = (pos: number, message: string): ScanResult => {
     out.error = problem(atEnd(pos), message);
     return out;
@@ -101,6 +129,7 @@ export function scanJson(text: string): ScanResult {
     return `Unexpected ${JSON.stringify(ch)}: expected ${expected}.`;
   };
 
+  // keys: property name -> offset of its first occurrence
   type Frame = { kind: 'object'; keys: Map<string, number>; state: 'key-or-end' | 'key' | 'colon' | 'value' | 'comma-or-end' } | { kind: 'array'; state: 'value-or-end' | 'value' | 'comma-or-end' };
   const stack: Frame[] = [];
 
@@ -204,10 +233,12 @@ export function scanJson(text: string): ScanResult {
         const at = i;
         const key = readString();
         if (key === null) return out;
-        const first = top.keys.get(key);
-        const { line } = lineColumn(text, at);
-        if (first !== undefined) out.duplicateKeys.push({ ...problem(at, `"${key}" appears twice in the same object (lines ${first} and ${line}); only the last one is kept.`), key, firstLine: first });
-        else top.keys.set(key, line);
+        const firstAt = top.keys.get(key);
+        if (firstAt !== undefined) {
+          const first = lc(firstAt).line;
+          const line = lc(at).line;
+          out.duplicateKeys.push({ ...problem(at, `"${key}" appears twice in the same object (lines ${first} and ${line}); only the last one is kept.`), key, firstLine: first });
+        } else top.keys.set(key, at);
         top.state = 'colon';
       } else if (top.state === 'colon') {
         if (text[i] !== ':') return fail(i, i >= n ? describe(i, ':') : 'A colon : is missing after the property name.');
