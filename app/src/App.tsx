@@ -28,8 +28,8 @@ type Step = 'idle' | 'checking' | 'saving';
 const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and signing your BOM…', saving: 'Saving your submission on the course server…' };
 
 const USED_LLM: [boolean, string][] = [
-  [true, 'Yes: the LLM generated or changed this version'],
-  [false, 'No: we edited it by hand'],
+  [true, 'Yes'],
+  [false, 'No'],
 ];
 
 /** One saved submission, as shown below the form. */
@@ -122,7 +122,7 @@ export function App() {
   const byLlm = usedLlm === true;
   const conversationBytes = useMemo(() => utf8Length(conversation), [conversation]);
   const fieldError = {
-    groupName: groupName.trim() && !groupNameLooksValid(groupName) ? 'Write only the colour, in letters, for example SAFFRON.' : '',
+    groupName: groupName.trim() && !groupNameLooksValid(groupName) ? 'Write only the colour, in letters, for example RED.' : '',
     groupNumber: groupNumber.trim() && !groupNumberLooksValid(groupNumber) ? 'Write only the number, for example 8.' : '',
     file: file && file.size > MAX_BOM_BYTES ? `The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BOM_BYTES)}.` : '',
     link: byLlm && link.trim() && !isWebLink(link.trim()) ? 'Paste the whole link, starting with https://' : '',
@@ -251,7 +251,7 @@ export function App() {
       )}
 
       <div className="field-row">
-        <Field id="group-name" label="Group name" hint="Your group's colour, for example SAFFRON." error={fieldError.groupName}>
+        <Field id="group-name" label="Group name" hint="Your group's colour, for example RED." error={fieldError.groupName}>
           <input
             id="group-name"
             type="text"
@@ -304,11 +304,8 @@ export function App() {
         </div>
       </Field>
 
-      <fieldset className="choices" disabled={busy} aria-describedby="used-llm-hint">
-        <legend>Did you use the LLM to produce this version?</legend>
-        <p className="hint" id="used-llm-hint">
-          If you changed the LLM&rsquo;s output by hand, first submit the LLM&rsquo;s output as it is (Yes), then your edited version (No).
-        </p>
+      <fieldset className="choices" disabled={busy}>
+        <legend>Did you use the LLM for this version?</legend>
         {USED_LLM.map(([value, label]) => (
           <label key={String(value)} className="radio">
             <input

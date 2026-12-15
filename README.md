@@ -15,12 +15,12 @@ The [examples](examples) folder holds 133 example BOMs, built by category partit
 
 ## The form
 
-1. **Group name**, the group's colour (e.g. `SAFFRON`), and **Group number** (e.g. `8`). The page joins them into the group ID `SAFFRON_8` and shows it under the form.
+1. **Group name**, the group's colour (e.g. `RED`), and **Group number** (e.g. `8`), side by side. The page joins them into the group ID `RED_8` and shows it under the form.
 2. **BOM file** (up to 10 MB)
-3. **Did you use the LLM to produce this version?** Yes (the LLM generated or changed it) or No (edited by hand). The page reminds students that if they changed the LLM's output by hand, they submit the LLM's output first, as it is (Yes), and then their edited version (No).
+3. **Did you use the LLM for this version?** Yes or No, whether or not the version was also edited by hand.
 4. Only after Yes, and shown only then: **Link to the LLM conversation** and **the LLM conversation**, pasted whole (up to 10 MB). Every group uses the same LLM, so the form does not ask which.
 
-All fields are required. After each saved submission the form starts empty again, except for the group name and number, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case and leading zeros (`saffron` and `08` give `SAFFRON_8`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
+All fields are required. After each saved submission the form starts empty again, except for the group name and number, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case and leading zeros (`red` and `08` give `RED_8`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
 
 While bomcheck checks and saves a submission, the page says to wait and to keep the page open until the receipt appears, and the browser asks for confirmation if the page is closed or reloaded.
 
@@ -38,7 +38,7 @@ While bomcheck checks and saves a submission, the page says to wait and to keep 
 
 For each submission, in the lecturer's Drive, `bomcheck submissions/<GROUP>/<date time> #<number>/`, one file per field of the form:
 
-- `group.txt`: the group ID (name and number joined, e.g. `SAFFRON_8`)
+- `group.txt`: the group ID (name and number joined, e.g. `RED_8`)
 - `bom-original_<file name>`: the BOM file exactly as selected, byte for byte
 - `bom-signed.cdx.json`: the BOM as signed by bomcheck (when it could be signed)
 - `used-llm.txt`: `yes` or `no`

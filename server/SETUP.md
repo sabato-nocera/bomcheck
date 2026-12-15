@@ -59,20 +59,20 @@ Replace the content of Code.gs in the editor with the new version and save, then
 
 When the columns of the spreadsheet change, the script rewrites the header row of the Submissions and Demo sheets by itself; rows written before keep their old layout. A page that is older than the script (still in a student's browser cache) is told to reload.
 
-### From service version 3 to version 4 (page 0.4.0)
+### From service version 3 to version 4 (page 0.4.1)
 
-The form changed: the group ID is typed as a name (the colour) and a number, the question "What did you change" and the LLM name and version are gone, and "How was this version produced?" became "Did you use the LLM to produce this version?" (Yes/No). The sheet now has 19 columns.
+The form changed: the group ID is typed as a name (the colour) and a number, the question "What did you change" and the LLM name and version are gone, and "How was this version produced?" became "Did you use the LLM for this version?" (Yes/No). The sheet now has 19 columns.
 
 1. Update the script as above. The URL must now show `"version":"4"`.
-2. Publish the page from this repository (push it); it must show bomcheck 0.4.0 at the bottom. Until then, the old page is told to reload.
+2. Publish the page from this repository (push it); it must show bomcheck 0.4.1 at the bottom. Until then, the old page is told to reload.
 3. Submit once with `DEMO` and any number to check. The header row of the Submissions and Demo sheets is rewritten by that first submission (or by running `setup`); rows written before keep the old layout, so delete your earlier test rows.
 
-The Groups sheet does not change: it still lists IDs such as `SAFFRON_8`.
+The Groups sheet does not change: it still lists IDs such as `RED_8`.
 
 ### From the first version (service version 1)
 
 1. Update the script as above. The URL must now show `"version":"4"`.
-2. Publish the page from this repository (push it); it must show bomcheck 0.4.0 at the bottom.
+2. Publish the page from this repository (push it); it must show bomcheck 0.4.1 at the bottom.
 3. Delete your test submissions, so the study data starts clean:
    - in Drive, the test folders inside `bomcheck submissions` (for example `DEMO_1`, which version 1 treated as a normal group) and, if you like, the contents of `bomcheck demo submissions`;
    - the matching rows of the **Submissions** and **Demo** sheets (the header row is updated by the next submission, or by running `setup` again);
@@ -94,7 +94,7 @@ The Groups sheet does not change: it still lists IDs such as `SAFFRON_8`.
 | bomcheck is not connected to the course server yet | `config.json` has no `submitUrl`, or the page has not been republished yet. |
 | answered with an unexpected page instead of a receipt | The deployment is not "Who has access: Anyone", or the URL ends in `/dev` instead of `/exec`. |
 | could not be reached | The URL is wrong, the deployment was deleted, or the student is offline. Open the URL in a browser to check. |
-| … is not a group of this course | The group name and number, joined (e.g. `SAFFRON_8`), are not in the Groups sheet, or were mistyped. |
+| … is not a group of this course | The group name and number, joined (e.g. `RED_8`), are not in the Groups sheet, or were mistyped. |
 | The course server is busy | Many submissions at the same moment; trying again a few seconds later works. |
 | This page is an older version of bomcheck than the course server expects | The script was updated but the student's browser still shows the old page; reloading it fixes this. If it persists, the page has not been republished yet. |
 | could not save the submission (…) | A Drive or Sheets error; the text in brackets says which. The details are in the script's **Executions** page. |
