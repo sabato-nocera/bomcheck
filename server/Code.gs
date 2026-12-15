@@ -4,31 +4,42 @@
  *
  * Setup and updates: see server/SETUP.md in the bomcheck repository.
  *
- * What is stored, per submission (one folder per group, one sub-folder per submission):
- *   original_<file name>  the file exactly as the students selected it
- *   signed.cdx.json        the BOM as signed by bomcheck (absent if it could not be signed)
- *   result.json            bomcheck's full result
- *   conversation.txt       the LLM conversation pasted in the form (absent if left empty)
- *   submission.json        the form fields, file hashes, bomcheck version, rules and build,
- *                          the server's time and the submission number
+ * What is stored, per submission (one folder per group, one sub-folder per submission), one file
+ * per field of the form:
+ *   group.txt               the group ID
+ *   bom-original_<name>     the BOM file exactly as the students selected it
+ *   bom-signed.cdx.json     the BOM as signed by bomcheck (absent if it could not be signed)
+ *   change.txt              what the students changed since their previous check, and why
+ *   produced-by.txt         "LLM" or "by hand"
+ *   llm.txt                 ┐
+ *   llm-version.txt         │ only for versions produced by the LLM
+ *   conversation-link.txt   │
+ *   conversation.txt        ┘
+ *   result.json             bomcheck's full result
+ *   result-summary.txt      the result as the students saw it, in plain text
+ *   submission.json         all of the above in one file for scripts (the BOMs, the conversation
+ *                           and the result by file name), with hashes, the server's time and the
+ *                           submission number, and bomcheck's version, rules and build
  * and one row in the "Submissions" sheet of the index spreadsheet. The row is written last, so
  * a folder without a row was not saved completely (its name ends in "(not saved)").
  *
  * Nothing else is recorded: no IP addresses, no browser details, no page events.
  *
  * Valid group IDs are read from column A of the "Groups" sheet (written COLOR_N, e.g. BLUE_4).
- * DEMO_0 is always accepted; it is stored in a separate folder and in the "Demo" sheet, so that
- * it never mixes with the study data.
+ * Every DEMO_N (DEMO_0, DEMO_1, ...) is always accepted as a demo: it is stored in a separate
+ * folder and in the "Demo" sheet, so that it never mixes with the study data.
  */
 
-var SERVICE_VERSION = '1';
-var DEMO_GROUP = 'DEMO_0';
+var SERVICE_VERSION = '2';
+/** The submission format the page sends (envelope "v"). */
+var FORMAT_VERSION = 2;
 var MAX_BOM_BYTES = 5 * 1024 * 1024;
 var MAX_CONVERSATION_BYTES = 5 * 1024 * 1024;
 /** Upper bound for the whole request as received (compressed, base64), as a safety net. */
 var MAX_REQUEST_CHARS = 30 * 1024 * 1024;
-var MAX_CHANGE_CHARS = 500;
+var MAX_CHANGE_CHARS = 1000;
 var MAX_LLM_CHARS = 100;
+var MAX_SUMMARY_CHARS = 1024 * 1024;
 var MAX_LINK_CHARS = 2000;
 var LOCK_WAIT_MS = 30000;
 
@@ -48,8 +59,9 @@ var COLUMNS = [
   'CISA compliance',
   'Information completeness',
   'Produced by',
-  'Change since previous check',
-  'LLM and model',
+  'What changed and why',
+  'LLM',
+  'LLM version',
   'Conversation link',
   'Conversation (characters)',
   'BOM file',
@@ -63,7 +75,7 @@ var COLUMNS = [
   'Folder',
 ];
 
-var PRODUCED_BY = { llm: 'LLM', manual: 'By hand', both: 'LLM and by hand' };
+var PRODUCED_BY = { llm: 'LLM', manual: 'by hand' };
 
 // ------------------------------------------------------------------ entry points
 
@@ -73,6 +85,8 @@ var PRODUCED_BY = { llm: 'LLM', manual: 'By hand', both: 'LLM and by hand' };
  */
 function setup() {
   var s = storage_();
+  ensureHeader_(s.index.getSheetByName(SHEET_SUBMISSIONS) || ensureSheet_(s.index, SHEET_SUBMISSIONS, COLUMNS), COLUMNS);
+  ensureHeader_(s.index.getSheetByName(SHEET_DEMO) || ensureSheet_(s.index, SHEET_DEMO, COLUMNS), COLUMNS);
   Logger.log('Study submissions folder: ' + s.study.getUrl());
   Logger.log('Demo submissions folder:  ' + s.demo.getUrl());
   Logger.log('Index spreadsheet:        ' + s.index.getUrl());
@@ -107,8 +121,9 @@ function handleSubmission_(e) {
   var raw = e.postData.contents;
   if (raw.length > MAX_REQUEST_CHARS) throw error_('too-large', 'The submission is too large.');
   var envelope = parseJson_(raw, 'The request is not a bomcheck submission.');
-  if (!envelope || envelope.bomcheck !== 'submission' || envelope.v !== 1) {
-    throw error_('invalid', 'The request is not a bomcheck submission (format version ' + (envelope && envelope.v) + ').');
+  if (!envelope || envelope.bomcheck !== 'submission') throw error_('invalid', 'The request is not a bomcheck submission.');
+  if (envelope.v !== FORMAT_VERSION) {
+    throw error_('outdated', 'This page is an older version of bomcheck than the course server expects. Reload the page (Ctrl+Shift+R, or Cmd+Shift+R on a Mac) and submit again.');
   }
   var p = decodeEnvelope_(envelope);
   var sub = validate_(p);
@@ -116,7 +131,7 @@ function handleSubmission_(e) {
   var s = storage_();
   var groups = knownGroups_(s.index);
   var group = normalizeGroup_(p.group);
-  var isDemo = group === DEMO_GROUP;
+  var isDemo = isDemo_(group);
   if (!isDemo && !groups.set[group]) {
     throw error_('unknown-group', '"' + String(p.group).slice(0, 50) + '" is not a group ID of this course. Check your group\'s colour and number (written like BLUE_4), then submit again.');
   }
@@ -153,22 +168,29 @@ function handleSubmission_(e) {
   var receipt = { ok: true, group: group, seq: seq, receipt: group + ' #' + seq, receivedAt: now.toISOString(), receivedAtLocal: local, timeZone: tz };
   try {
     var files = [];
-    var originalName = 'original_' + safeName_(sub.file.name);
+    var put = function (name, text, type) {
+      folder.createFile(textBlob_(text, type || 'text/plain', name));
+      files.push(name);
+    };
+    put('group.txt', group);
+    var originalName = 'bom-original_' + safeName_(sub.file.name);
     folder.createFile(sub.file.blob.setName(originalName));
     files.push(originalName);
-    if (sub.signed) {
-      folder.createFile(textBlob_(sub.signed.text, 'application/json', 'signed.cdx.json'));
-      files.push('signed.cdx.json');
+    if (sub.signed) put('bom-signed.cdx.json', sub.signed.text, 'application/json');
+    put('change.txt', sub.form.change);
+    put('produced-by.txt', PRODUCED_BY[sub.form.producedBy]);
+    if (sub.form.producedBy === 'llm') {
+      put('llm.txt', sub.form.llm);
+      put('llm-version.txt', sub.form.llmVersion);
+      put('conversation-link.txt', sub.form.link);
+      put('conversation.txt', sub.form.conversation);
     }
-    folder.createFile(textBlob_(JSON.stringify(p.result, null, 2), 'application/json', 'result.json'));
-    files.push('result.json');
-    if (sub.form.conversation) {
-      folder.createFile(textBlob_(sub.form.conversation, 'text/plain', 'conversation.txt'));
-      files.push('conversation.txt');
-    }
+    put('result.json', JSON.stringify(p.result, null, 2), 'application/json');
+    put('result-summary.txt', 'bomcheck result for ' + group + ', submission #' + seq + '\nReceived: ' + local + ' (' + tz + ')\n\n' + sub.summaryText);
+    var isLlm = sub.form.producedBy === 'llm';
     var record = {
       format: 'bomcheck-submission-record',
-      v: 1,
+      v: 2,
       group: group,
       seq: seq,
       receivedAt: receipt.receivedAt,
@@ -181,13 +203,13 @@ function handleSubmission_(e) {
       form: {
         change: sub.form.change,
         producedBy: sub.form.producedBy,
-        llm: sub.form.llm,
-        link: sub.form.link,
-        conversationChars: sub.form.conversation.length,
-        conversationFile: sub.form.conversation ? 'conversation.txt' : null,
+        llm: isLlm ? sub.form.llm : null,
+        llmVersion: isLlm ? sub.form.llmVersion : null,
+        link: isLlm ? sub.form.link : null,
+        conversationChars: isLlm ? sub.form.conversation.length : null,
       },
       file: { name: sub.file.name, bytes: sub.file.bytes, sha256: sub.file.sha256, storedAs: originalName },
-      signed: sub.signed ? { bytes: sub.signed.bytes, sha256: sub.signed.sha256, storedAs: 'signed.cdx.json' } : null,
+      signed: sub.signed ? { bytes: sub.signed.bytes, sha256: sub.signed.sha256, storedAs: 'bom-signed.cdx.json' } : null,
       notSigned: Array.isArray(p.notSigned) ? p.notSigned : null,
       tool: p.tool || null,
       summary: p.summary || null,
@@ -201,6 +223,7 @@ function handleSubmission_(e) {
     var tool = p.tool || {};
     var build = tool.build || {};
     var sheet = s.index.getSheetByName(isDemo ? SHEET_DEMO : SHEET_SUBMISSIONS) || ensureSheet_(s.index, isDemo ? SHEET_DEMO : SHEET_SUBMISSIONS, COLUMNS);
+    ensureHeader_(sheet, COLUMNS);
     sheet.appendRow([
       group,
       seq,
@@ -209,11 +232,12 @@ function handleSubmission_(e) {
       summary.stoppedAt ? '–' : summary.compliant ? 'yes' : 'no',
       typeof summary.compliance === 'number' ? summary.compliance : '',
       typeof summary.completeness === 'number' ? summary.completeness : '',
-      PRODUCED_BY[sub.form.producedBy],
+      sub.form.producedBy === 'llm' ? 'LLM' : 'By hand',
       text_(sub.form.change),
-      text_(sub.form.llm),
-      text_(sub.form.link),
-      sub.form.conversation.length,
+      isLlm ? text_(sub.form.llm) : '',
+      isLlm ? text_(sub.form.llmVersion) : '',
+      isLlm ? text_(sub.form.link) : '',
+      isLlm ? sub.form.conversation.length : '',
       text_(sub.file.name),
       sub.file.bytes,
       text_(sub.file.sha256),
@@ -260,20 +284,30 @@ function validate_(p) {
 
   var f = p.form || {};
   var change = typeof f.change === 'string' ? f.change.trim() : '';
-  if (!change) throw error_('invalid', 'Say what you changed since your previous check (or that this is your first check).');
+  if (!change) throw error_('invalid', 'Say what you changed since your previous check and why (or that this is your first check).');
   if (change.length > MAX_CHANGE_CHARS) throw error_('invalid', 'The description of the change is longer than ' + MAX_CHANGE_CHARS + ' characters.');
   var producedBy = f.producedBy;
-  if (!PRODUCED_BY[producedBy]) throw error_('invalid', 'Say how this version was produced.');
-  var llm = typeof f.llm === 'string' ? f.llm.trim() : '';
-  if (!llm) throw error_('invalid', 'Say which LLM and model you used.');
-  if (llm.length > MAX_LLM_CHARS) throw error_('invalid', 'The LLM and model are longer than ' + MAX_LLM_CHARS + ' characters.');
-  var link = typeof f.link === 'string' ? f.link.trim() : '';
-  var conversation = typeof f.conversation === 'string' ? f.conversation : '';
-  var needsChat = producedBy !== 'manual';
-  if (needsChat && !link) throw error_('invalid', 'The link to the LLM conversation is missing.');
-  if (link && (link.length > MAX_LINK_CHARS || !/^https?:\/\/\S+$/i.test(link))) throw error_('invalid', 'The link to the LLM conversation must be a web address starting with https://.');
-  if (needsChat && !conversation.trim()) throw error_('invalid', 'The LLM conversation is missing.');
-  if (utf8Length_(conversation) > MAX_CONVERSATION_BYTES) throw error_('too-large', 'The conversation is larger than ' + mb_(MAX_CONVERSATION_BYTES) + '.');
+  if (!PRODUCED_BY.hasOwnProperty(producedBy)) throw error_('invalid', 'Say how this version was produced: by the LLM, or edited by hand.');
+  // The LLM fields belong only to versions produced by the LLM; for a hand edit they are ignored.
+  var llm = '';
+  var llmVersion = '';
+  var link = '';
+  var conversation = '';
+  if (producedBy === 'llm') {
+    llm = typeof f.llm === 'string' ? f.llm.trim() : '';
+    llmVersion = typeof f.llmVersion === 'string' ? f.llmVersion.trim() : '';
+    link = typeof f.link === 'string' ? f.link.trim() : '';
+    conversation = typeof f.conversation === 'string' ? f.conversation : '';
+    if (!llm) throw error_('invalid', 'Say which LLM you used.');
+    if (llm.length > MAX_LLM_CHARS) throw error_('invalid', 'The name of the LLM is longer than ' + MAX_LLM_CHARS + ' characters.');
+    if (!llmVersion) throw error_('invalid', 'Say which version of the LLM you used.');
+    if (llmVersion.length > MAX_LLM_CHARS) throw error_('invalid', 'The LLM version is longer than ' + MAX_LLM_CHARS + ' characters.');
+    if (!link) throw error_('invalid', 'The link to the LLM conversation is missing.');
+    if (link.length > MAX_LINK_CHARS || !/^https?:\/\/\S+$/i.test(link)) throw error_('invalid', 'The link to the LLM conversation must be a web address starting with https://.');
+    if (!conversation.trim()) throw error_('invalid', 'The LLM conversation is missing.');
+    if (utf8Length_(conversation) > MAX_CONVERSATION_BYTES) throw error_('too-large', 'The conversation is larger than ' + mb_(MAX_CONVERSATION_BYTES) + '.');
+  }
+  var summaryText = typeof p.summaryText === 'string' ? p.summaryText.slice(0, MAX_SUMMARY_CHARS) : '';
 
   var file = p.file || {};
   if (typeof file.name !== 'string' || !file.name || typeof file.data !== 'string' || !/^[0-9a-f]{64}$/.test(String(file.sha256))) {
@@ -304,7 +338,8 @@ function validate_(p) {
 
   return {
     clientId: clientId,
-    form: { change: change, producedBy: producedBy, llm: llm, link: link, conversation: conversation },
+    form: { change: change, producedBy: producedBy, llm: llm, llmVersion: llmVersion, link: link, conversation: conversation },
+    summaryText: summaryText,
     file: { name: file.name.slice(0, 255), bytes: bytes.length, sha256: sha, blob: blob },
     signed: signed,
   };
@@ -374,6 +409,22 @@ function ensureSheet_(ss, name, header) {
 function writeHeader_(sheet, header) {
   sheet.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
   sheet.setFrozenRows(1);
+}
+
+/** DEMO_0, DEMO_1, ...: always accepted, stored apart from the study data. */
+function isDemo_(group) {
+  return /^DEMO_\d+$/.test(group);
+}
+
+/** Rewrites the header row when the columns changed (for example after an update of this script). */
+function ensureHeader_(sheet, header) {
+  var current = sheet.getRange(1, 1, 1, header.length).getValues()[0];
+  for (var i = 0; i < header.length; i++) {
+    if (current[i] !== header[i]) {
+      writeHeader_(sheet, header);
+      return;
+    }
+  }
 }
 
 /** Group IDs from column A of the Groups sheet, normalized. */

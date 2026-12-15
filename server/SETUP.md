@@ -15,7 +15,7 @@ bomcheck saves every submission through a small Google Apps Script web app ([Cod
 2. Google asks for permission: **Review permissions** → choose your account → "Google hasn't verified this app" → **Advanced** → **Go to bomcheck submissions (unsafe)** → **Allow**. This warning appears for every script you write yourself; the script can only do what Code.gs does.
 3. The execution log shows three links. In your Drive you now have:
    - `bomcheck submissions`: the study data, one folder per group. It also contains the index spreadsheet `bomcheck submissions (index)`.
-   - `bomcheck demo submissions`: submissions made with the demo ID `DEMO_0`, kept apart from the study data.
+   - `bomcheck demo submissions`: submissions made with a demo ID (`DEMO_0`, `DEMO_1`, …), kept apart from the study data.
 
 ## 3. Add the group IDs
 
@@ -30,7 +30,7 @@ You can add or remove IDs at any time; the change applies to the next submission
 3. Click **Deploy** and copy the **Web app URL**. It ends in `/exec`.
 4. Open that URL in a browser. You should see:
    ```
-   {"ok":true,"service":"bomcheck-submissions","version":"1","ready":true}
+   {"ok":true,"service":"bomcheck-submissions","version":"2","ready":true}
    ```
 
 ## 5. Connect the page
@@ -47,15 +47,27 @@ Commit and push. The `deploy-app` workflow publishes the page with the new addre
 
 ## 6. Test it before the students do
 
-Use `DEMO_0` for all tests, so that the real groups' numbering starts at 1.
+Use demo IDs for all tests: every `DEMO_N` (`DEMO_0`, `DEMO_1`, …) is accepted without being in the Groups sheet, is stored apart from the study data, and has its own numbering. The real groups' numbering then starts at 1.
 
 1. On the published page, submit a BOM with group ID `DEMO_0` (any file from `examples/` works). You should get "Saved as submission #1 for DEMO_0", a new folder in `bomcheck demo submissions/DEMO_0/`, and a row in the **Demo** sheet.
-2. **Large conversation test.** Google does not document the largest request a web app accepts. Submit again with `DEMO_0`, pasting a conversation of about 4–5 MB (for example, a long text repeated). The page compresses submissions, so this is usually well under the limit, but check that it is saved. If it fails with "unexpected page" or "could not be reached", lower `MAX_CONVERSATION_BYTES` (and if needed `MAX_BOM_BYTES`) in both Code.gs and `app/src/submit.ts`.
+2. **Large conversation test.** Google does not document the largest request a web app accepts. Submit again with a demo ID and "Generated or changed by the LLM", pasting a conversation of about 4–5 MB (for example, a long text repeated). The page compresses submissions, so this is usually well under the limit, but check that it is saved. If it fails with "unexpected page" or "could not be reached", lower `MAX_CONVERSATION_BYTES` (and if needed `MAX_BOM_BYTES`) in both Code.gs and `app/src/submit.ts`.
 3. Try an ID that is not in the Groups sheet: the page must say it is not a group ID of the course, and nothing must be stored.
 
 ## Updating the script later
 
-Edit Code.gs in the editor and save, then **Deploy** → **Manage deployments** → the pencil icon → **Version: New version** → **Deploy**. The URL stays the same. (A *New deployment* would create a new URL, which you would then have to put in `config.json`.)
+Replace the content of Code.gs in the editor with the new version and save, then **Deploy** → **Manage deployments** → the pencil icon → **Version: New version** → **Deploy**. The URL stays the same. (A *New deployment* would create a new URL, which you would then have to put in `config.json`.) Opening the URL shows the service's version, so you can check that the update is live.
+
+When the columns of the spreadsheet change, the script rewrites the header row of the Submissions and Demo sheets by itself; rows written before keep their old layout. A page that is older than the script (still in a student's browser cache) is told to reload.
+
+### From the first version (service version 1) to version 2
+
+1. Update the script as above. The URL must now show `"version":"2"`.
+2. Publish the page from this repository (push it); it must show bomcheck 0.3.0 at the bottom.
+3. Delete your test submissions, so the study data starts clean:
+   - in Drive, the test folders inside `bomcheck submissions` (for example `DEMO_1`, which version 1 treated as a normal group) and, if you like, the contents of `bomcheck demo submissions`;
+   - the matching rows of the **Submissions** and **Demo** sheets (the header row is updated by the next submission, or by running `setup` again);
+   - in **Project Settings** → **Script Properties**, the `SEQ:` property of every group you used in tests, so its numbering starts at 1;
+   - `DEMO_1` (or any other `DEMO_N`) from the **Groups** sheet: demo IDs no longer need to be listed.
 
 ## Working with the data
 
@@ -74,6 +86,7 @@ Edit Code.gs in the editor and save, then **Deploy** → **Manage deployments** 
 | could not be reached | The URL is wrong, the deployment was deleted, or the student is offline. Open the URL in a browser to check. |
 | … is not a group ID of this course | The ID is not in the Groups sheet, or was mistyped. |
 | The course server is busy | Many submissions at the same moment; trying again a few seconds later works. |
+| This page is an older version of bomcheck than the course server expects | The script was updated but the student's browser still shows the old page; reloading it fixes this. If it persists, the page has not been republished yet. |
 | could not save the submission (…) | A Drive or Sheets error; the text in brackets says which. The details are in the script's **Executions** page. |
 
 Apps Script's limits for a free account (30 simultaneous executions, 6 minutes per execution) are far above what a course needs; a submission takes a few seconds.

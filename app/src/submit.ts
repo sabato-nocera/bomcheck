@@ -10,31 +10,37 @@ import type { CheckResult, StoredSummary } from '@bomcheck/checker/meta';
 
 export const MAX_BOM_BYTES = 5 * 1024 * 1024;
 export const MAX_CONVERSATION_BYTES = 5 * 1024 * 1024;
-export const MAX_CHANGE_CHARS = 500;
+export const MAX_CHANGE_CHARS = 1000;
 export const MAX_LLM_CHARS = 100;
 export const MAX_LINK_CHARS = 2000;
 
-export type ProducedBy = 'llm' | 'manual' | 'both';
+export type ProducedBy = 'llm' | 'manual';
+
+/** The submission format; the storage service refuses other versions (an old page in a browser cache). */
+export const FORMAT_VERSION = 2;
 
 export interface SubmissionPayload {
   /** Generated once per check; a retry of the same check reuses it, so the service saves it once. */
   clientId: string;
   /** The group ID as typed; the service normalizes it. */
   group: string;
-  form: { change: string; producedBy: ProducedBy; link: string; llm: string; conversation: string };
+  /** The LLM fields are empty for a version edited by hand. */
+  form: { change: string; producedBy: ProducedBy; llm: string; llmVersion: string; link: string; conversation: string };
   file: { name: string; bytes: number; sha256: string; encoding: 'gzip+base64' | 'base64'; data: string };
   signed: { sha256: string; text: string } | null;
   notSigned: string[] | null;
   result: CheckResult;
   summary: StoredSummary;
   tool: { name: string; version: string; rules: string; build: { commit: string; builtAt: string } };
+  /** The result as the students saw it, in plain text (stored as result-summary.txt). */
+  summaryText: string;
   checkedAt: string;
   ms: number;
 }
 
 export interface Envelope {
   bomcheck: 'submission';
-  v: 1;
+  v: typeof FORMAT_VERSION;
   encoding: 'gzip+base64' | 'json';
   data: string | SubmissionPayload;
 }
@@ -50,7 +56,7 @@ export interface Receipt {
   repeated?: boolean;
 }
 
-/** codes: network, server, invalid, too-large, unknown-group, busy, server-error */
+/** codes: network, server, invalid, too-large, unknown-group, busy, outdated, server-error */
 export class SubmitError extends Error {
   constructor(
     readonly code: string,
@@ -112,7 +118,7 @@ export async function encodeFile(name: string, bytes: Uint8Array, sha256: string
 
 export async function encodeEnvelope(payload: SubmissionPayload): Promise<Envelope> {
   const z = await gzip(new TextEncoder().encode(JSON.stringify(payload)));
-  return z ? { bomcheck: 'submission', v: 1, encoding: 'gzip+base64', data: base64(z) } : { bomcheck: 'submission', v: 1, encoding: 'json', data: payload };
+  return z ? { bomcheck: 'submission', v: FORMAT_VERSION, encoding: 'gzip+base64', data: base64(z) } : { bomcheck: 'submission', v: FORMAT_VERSION, encoding: 'json', data: payload };
 }
 
 /** Sends the envelope and returns the service's receipt, or throws a SubmitError. */

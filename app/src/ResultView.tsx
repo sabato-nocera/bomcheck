@@ -173,7 +173,7 @@ interface Status {
   ok: boolean;
 }
 
-function statusOf(result: CheckResult, id: ElementId): Status {
+export function statusOf(result: CheckResult, id: ElementId): Status {
   if (isDocument(id)) {
     const f = result.document![id];
     const ok = !fails(f);

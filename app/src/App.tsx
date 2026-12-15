@@ -3,6 +3,7 @@ import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult } from '@bomcheck/che
 import { BUILD, BUILD_LABEL } from './build';
 import { checkInWorker } from './check';
 import { ComponentsTab, ElementsTab, ResultSummary, StoppedView } from './ResultView';
+import { resultSummaryText } from './summaryText';
 import { Notice, Spinner, formatBytes, formatTime } from './ui';
 import {
   MAX_BOM_BYTES,
@@ -31,7 +32,6 @@ const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and sig
 const PRODUCED: [ProducedBy, string][] = [
   ['llm', 'Generated or changed by the LLM'],
   ['manual', 'Edited by hand'],
-  ['both', 'Both'],
 ];
 
 /** One saved submission, as shown below the form. */
@@ -74,13 +74,15 @@ export function App() {
   const [submitUrl, setSubmitUrl] = useState<string | null | undefined>(undefined);
   // Kept between checks while the tab is open (in memory only).
   const [group, setGroup] = useState('');
-  const [link, setLink] = useState('');
-  const [llm, setLlm] = useState('');
   // Cleared after each saved submission.
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
   const [change, setChange] = useState('');
   const [producedBy, setProducedBy] = useState<ProducedBy | null>(null);
+  // Only for versions produced by the LLM.
+  const [llm, setLlm] = useState('');
+  const [llmVersion, setLlmVersion] = useState('');
+  const [link, setLink] = useState('');
   const [conversation, setConversation] = useState('');
 
   const [step, setStep] = useState<Step>('idle');
@@ -111,22 +113,23 @@ export function App() {
 
   // ---------------------------------------------------------------- validation
   const groupId = normalizeGroup(group);
-  const needsChat = producedBy !== 'manual';
+  const byLlm = producedBy === 'llm';
   const conversationBytes = useMemo(() => utf8Length(conversation), [conversation]);
   const fieldError = {
     group: group.trim() && !groupLooksValid(groupId) ? 'Write your group ID as COLOR_N, for example BLUE_4.' : '',
     file: file && file.size > MAX_BOM_BYTES ? `The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BOM_BYTES)}.` : '',
-    link: link.trim() && !isWebLink(link.trim()) ? 'Paste the whole link, starting with https://' : '',
-    conversation: conversationBytes > MAX_CONVERSATION_BYTES ? `The conversation is ${formatBytes(conversationBytes)}; the limit is ${formatBytes(MAX_CONVERSATION_BYTES)}.` : '',
+    link: byLlm && link.trim() && !isWebLink(link.trim()) ? 'Paste the whole link, starting with https://' : '',
+    conversation: byLlm && conversationBytes > MAX_CONVERSATION_BYTES ? `The conversation is ${formatBytes(conversationBytes)}; the limit is ${formatBytes(MAX_CONVERSATION_BYTES)}.` : '',
   };
   const missing = [
     !group.trim() && 'your group ID',
     !file && 'the BOM file',
-    !change.trim() && 'what you changed',
+    !change.trim() && 'what you changed and why',
     !producedBy && 'how this version was produced',
-    needsChat && !link.trim() && 'the link to the conversation',
-    needsChat && !conversation.trim() && 'the conversation',
-    !llm.trim() && 'the LLM and model',
+    byLlm && !llm.trim() && 'the LLM',
+    byLlm && !llmVersion.trim() && 'the LLM version',
+    byLlm && !link.trim() && 'the link to the conversation',
+    byLlm && !conversation.trim() && 'the conversation',
   ].filter((x): x is string => !!x);
   const ready = !!submitUrl && missing.length === 0 && !Object.values(fieldError).some(Boolean);
 
@@ -138,10 +141,14 @@ export function App() {
       const receipt = await sendSubmission(url, p.envelope);
       setCurrent({ ...p.shown, receipt });
       setPending(null);
+      // A new submission starts empty, except for the group ID.
       setFile(null);
       setInputKey((k) => k + 1);
       setChange('');
       setProducedBy(null);
+      setLlm('');
+      setLlmVersion('');
+      setLink('');
       setConversation('');
       setFormOpen(false);
       setTab('elements');
@@ -165,16 +172,18 @@ export function App() {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const sha256 = await sha256Hex(bytes);
       const out = await checkInWorker({ bytes, sha256 });
+      const llmPart = byLlm ? { llm: llm.trim(), llmVersion: llmVersion.trim(), link: link.trim(), conversation } : { llm: '', llmVersion: '', link: '', conversation: '' };
       const envelope = await encodeEnvelope({
         clientId: newId(),
         group: group.trim(),
-        form: { change: change.trim(), producedBy, link: link.trim(), llm: llm.trim(), conversation },
+        form: { change: change.trim(), producedBy, ...llmPart },
         file: await encodeFile(file.name, bytes, sha256),
         signed: out.signed ? { sha256: out.signed.sha256, text: out.signed.text } : null,
         notSigned: out.notSigned ?? null,
         result: out.result,
         summary: out.summary,
         tool: { name: 'bomcheck', version: BOMCHECK_VERSION, rules: RULES_VERSION, build: BUILD },
+        summaryText: resultSummaryText(out.result, { name: file.name, bytes: bytes.length, signed: !!out.signed, notSigned: out.notSigned }),
         checkedAt: out.result.checkedAt,
         ms: out.ms,
       });
@@ -279,7 +288,7 @@ export function App() {
         </div>
       </Field>
 
-      <Field id="change" label="What did you change since your previous check?" hint="One sentence. If this is your first check, just say so.">
+      <Field id="change" label="What did you change since your previous check and why?" hint="A sentence or two. If this is your first check, just say so.">
         <textarea
           id="change"
           aria-describedby="change-hint"
@@ -293,8 +302,11 @@ export function App() {
         />
       </Field>
 
-      <fieldset className="choices" disabled={busy}>
+      <fieldset className="choices" disabled={busy} aria-describedby="produced-hint">
         <legend>How was this version produced?</legend>
+        <p className="hint" id="produced-hint">
+          If you changed the LLM&rsquo;s output by hand, submit the LLM&rsquo;s output first, as it is, then submit your edited version.
+        </p>
         {PRODUCED.map(([value, label]) => (
           <label key={value} className="radio">
             <input
@@ -312,59 +324,78 @@ export function App() {
         ))}
       </fieldset>
 
-      <Field id="link" label="Link to the LLM conversation" optional={!needsChat} hint="The conversation's share link, starting with https://" error={fieldError.link}>
-        <input
-          id="link"
-          type="url"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={MAX_LINK_CHARS}
-          value={link}
-          disabled={busy}
-          aria-describedby="link-hint"
-          onChange={(e) => {
-            edited();
-            setLink(e.target.value);
-          }}
-        />
-      </Field>
+      {byLlm && (
+        <div className="llm-part">
+          <Field id="llm" label="LLM" hint="For example: ChatGPT, Claude, Gemini.">
+            <input
+              id="llm"
+              type="text"
+              className="short"
+              maxLength={MAX_LLM_CHARS}
+              value={llm}
+              disabled={busy}
+              aria-describedby="llm-hint"
+              onChange={(e) => {
+                edited();
+                setLlm(e.target.value);
+              }}
+            />
+          </Field>
 
-      <Field
-        id="conversation"
-        label="The LLM conversation"
-        optional={!needsChat}
-        hint={`Copy the whole conversation so far and paste it here, not only the latest messages.${conversation ? ` (${formatBytes(conversationBytes)})` : ''}`}
-        error={fieldError.conversation}
-      >
-        <textarea
-          id="conversation"
-          className="tall"
-          aria-describedby="conversation-hint"
-          value={conversation}
-          disabled={busy}
-          onChange={(e) => {
-            edited();
-            setConversation(e.target.value);
-          }}
-        />
-      </Field>
+          <Field id="llm-version" label="LLM version" hint="The model shown in the LLM, for example GPT-5.">
+            <input
+              id="llm-version"
+              type="text"
+              className="short"
+              maxLength={MAX_LLM_CHARS}
+              value={llmVersion}
+              disabled={busy}
+              aria-describedby="llm-version-hint"
+              onChange={(e) => {
+                edited();
+                setLlmVersion(e.target.value);
+              }}
+            />
+          </Field>
 
-      <Field id="llm" label="LLM and model" hint="For example: ChatGPT, GPT-5.">
-        <input
-          id="llm"
-          type="text"
-          className="short"
-          maxLength={MAX_LLM_CHARS}
-          value={llm}
-          disabled={busy}
-          aria-describedby="llm-hint"
-          onChange={(e) => {
-            edited();
-            setLlm(e.target.value);
-          }}
-        />
-      </Field>
+          <Field id="link" label="Link to the LLM conversation" hint="The conversation's share link, starting with https://" error={fieldError.link}>
+            <input
+              id="link"
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={MAX_LINK_CHARS}
+              value={link}
+              disabled={busy}
+              aria-describedby="link-hint"
+              onChange={(e) => {
+                edited();
+                setLink(e.target.value);
+              }}
+            />
+          </Field>
+
+          <Field
+            id="conversation"
+            label="The LLM conversation"
+            hint={`Copy the whole conversation so far and paste it here, not only the latest messages.${conversation ? ` (${formatBytes(conversationBytes)})` : ''}`}
+            error={fieldError.conversation}
+          >
+            <textarea
+              id="conversation"
+              className="tall"
+              aria-describedby="conversation-hint"
+              value={conversation}
+              disabled={busy}
+              onChange={(e) => {
+                edited();
+                setConversation(e.target.value);
+              }}
+            />
+          </Field>
+        </div>
+      )}
 
       <div className="actions">
         <button className="primary" disabled={busy || !ready} onClick={() => void submit()}>
@@ -471,13 +502,10 @@ export function App() {
   );
 }
 
-function Field({ id, label, hint, error, optional, children }: { id: string; label: string; hint?: string; error?: string; optional?: boolean; children: ReactNode }) {
+function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <div className="field">
-      <label htmlFor={id}>
-        {label}
-        {optional && <span className="muted small"> (optional for a version edited by hand)</span>}
-      </label>
+      <label htmlFor={id}>{label}</label>
       {hint && (
         <p className="hint" id={`${id}-hint`}>
           {hint}

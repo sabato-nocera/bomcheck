@@ -266,3 +266,4 @@ fieldset.choices { border: none; margin: 0.6rem 0 0; padding: 0; }
 fieldset.choices legend { font-weight: 600; padding: 0; margin-bottom: 0.25rem; }
 label.radio { display: flex; gap: 0.5rem; align-items: center; font-weight: 400; margin: 0.2rem 0; cursor: pointer; }
 label.radio input { width: 1.05rem; height: 1.05rem; margin: 0; }
+.llm-part { margin-top: 0.5rem; padding: 0.1rem 0.8rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }

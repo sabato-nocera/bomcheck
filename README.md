@@ -1,6 +1,6 @@
 # bomcheck
 
-bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A group of students submits a CycloneDX 1.7 JSON BOM, together with what they changed since their previous check, how the version was produced, and their LLM conversation. bomcheck validates the file against the official CycloneDX 1.7 JSON schema, checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI), and saves the submission on the course's storage.
+bomcheck is a web page for checking Bills of Materials, built for a Master's course on Embedded Systems. A group of students submits a CycloneDX 1.7 JSON BOM, together with what they changed since their previous check and why, and whether the version was produced by an LLM (then also which LLM and version, the conversation and its link) or edited by hand. bomcheck validates the file against the official CycloneDX 1.7 JSON schema, checks the 17 data fields of the CISA 2026 Minimum Elements for an SBOM for every component (software, hardware and AI), and saves the submission on the course's storage.
 
 bomcheck works in three stages and stops at the first that fails:
 1. Is the file valid JSON?
@@ -15,17 +15,13 @@ The [examples](examples) folder holds 133 example BOMs, built by category partit
 
 ## The form
 
-| Field | Required | Kept for the next check in the same tab |
-|---|---|---|
-| Group ID, written `COLOR_N` (e.g. `BLUE_4`) | yes | yes |
-| BOM file (up to 5 MB) | yes | no |
-| What did you change since your previous check? | yes | no |
-| How was this version produced? (by the LLM / edited by hand / both) | yes | no |
-| Link to the LLM conversation | yes, unless edited by hand | yes |
-| The LLM conversation, pasted whole (up to 5 MB) | yes, unless edited by hand | no |
-| LLM and model | yes | yes |
+1. **Group ID**, written `COLOR_N` (e.g. `BLUE_4`)
+2. **BOM file** (up to 5 MB)
+3. **What did you change since your previous check and why?** (up to 1,000 characters)
+4. **How was this version produced?** Generated or changed by the LLM, or edited by hand. The page reminds students that if they changed the LLM's output by hand, they submit the LLM's output first, as it is, and then their edited version.
+5. Only for a version produced by the LLM, and shown only then: **LLM** (e.g. ChatGPT), **LLM version** (e.g. GPT-5), **Link to the LLM conversation**, and **the LLM conversation**, pasted whole (up to 5 MB).
 
-Kept fields live in the page's memory only, and are gone when the tab is closed. Group IDs are matched ignoring case, spaces, hyphens and leading zeros (`blue 4`, `Blue-4` and `BLUE_04` are all `BLUE_4`). Only IDs listed in the storage service's Groups sheet are accepted, plus `DEMO_0`, which is stored apart from the study data.
+All fields are required. After each saved submission the form starts empty again, except for the group ID, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case, spaces, hyphens and leading zeros (`blue 4`, `Blue-4` and `BLUE_04` are all `BLUE_4`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
 
 ## What students see
 
@@ -39,15 +35,19 @@ Kept fields live in the page's memory only, and are gone when the tab is closed.
 
 ## What is stored
 
-For each submission, in the lecturer's Drive, `bomcheck submissions/<GROUP>/<date time> #<number>/`:
+For each submission, in the lecturer's Drive, `bomcheck submissions/<GROUP>/<date time> #<number>/`, one file per field of the form:
 
-- `original_<file name>`: the file exactly as selected, byte for byte
-- `signed.cdx.json`: the BOM as signed by bomcheck (when it could be signed)
+- `group.txt`: the group ID
+- `bom-original_<file name>`: the BOM file exactly as selected, byte for byte
+- `bom-signed.cdx.json`: the BOM as signed by bomcheck (when it could be signed)
+- `change.txt`: what changed and why
+- `produced-by.txt`: `LLM` or `by hand`
+- `llm.txt`, `llm-version.txt`, `conversation-link.txt`, `conversation.txt`: only for versions produced by the LLM
 - `result.json`: the full result shown to the students
-- `conversation.txt`: the pasted conversation (when given)
-- `submission.json`: the form fields, the file hashes, the server's time and number, and bomcheck's version, rules and build
+- `result-summary.txt`: the same result in plain text (stages, scores, the 17 elements and what to fix)
+- `submission.json`: all of the above in one file for scripts, with the file hashes, the server's time and number, and bomcheck's version, rules and build
 
-and one row in the index spreadsheet (group, number, time, stage reached, scores, how produced, change, LLM, link, hashes, version, rules, build, and a link to the folder). Every submission is stored, including files that stop at stage 1 or 2. Nothing else is recorded: no IP addresses, no browser details, no page events.
+and one row in the index spreadsheet (group, number, time, stage reached, scores, how produced, what changed and why, LLM, LLM version, link, hashes, version, rules, build, and a link to the folder). Every submission is stored, including files that stop at stage 1 or 2. Nothing else is recorded: no IP addresses, no browser details, no page events.
 
 ## Publishing
 
@@ -64,7 +64,7 @@ npm run dev:server   # a local stand-in for the storage service (see server/dev-
 npm -w app run dev   # local dev server for the page
 ```
 
-To try the page locally, run `npm run dev:server`, set `"submitUrl": "http://127.0.0.1:4180/exec"` in `app/public/config.json` (do not commit this), and use the group ID `BLUE_4`, `RED_2` or `DEMO_0`.
+`app/public/config.json` holds the address of the course's real storage service. To try the page locally without writing to it, run `npm run dev:server`, build the page, set `"submitUrl": "http://127.0.0.1:4180/exec"` in `app/dist/config.json` (the built copy, not the committed one), serve it with `npm -w app run preview`, and use the group ID `BLUE_4`, `RED_2` or any `DEMO_N`.
 
 ## Licence
 
