@@ -30,11 +30,11 @@
  * folder and in the "Demo" sheet, so that it never mixes with the study data.
  */
 
-var SERVICE_VERSION = '2';
+var SERVICE_VERSION = '3';
 /** The submission format the page sends (envelope "v"). */
 var FORMAT_VERSION = 2;
-var MAX_BOM_BYTES = 5 * 1024 * 1024;
-var MAX_CONVERSATION_BYTES = 5 * 1024 * 1024;
+var MAX_BOM_BYTES = 10 * 1024 * 1024;
+var MAX_CONVERSATION_BYTES = 10 * 1024 * 1024;
 /** Upper bound for the whole request as received (compressed, base64), as a safety net. */
 var MAX_REQUEST_CHARS = 30 * 1024 * 1024;
 var MAX_CHANGE_CHARS = 1000;

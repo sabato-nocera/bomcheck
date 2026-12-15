@@ -87,7 +87,7 @@ test('doGet reports whether the service is ready', () => {
   const ctx = g.load();
   assert.equal(JSON.parse(ctx.doGet().getContent()).ready, false);
   ctx.setup();
-  assert.deepEqual(JSON.parse(ctx.doGet().getContent()), { ok: true, service: 'bomcheck-submissions', version: '2', ready: true });
+  assert.deepEqual(JSON.parse(ctx.doGet().getContent()), { ok: true, service: 'bomcheck-submissions', version: '3', ready: true });
 });
 
 test('a submission is stored as files in a per-group folder and as a row in the index', async () => {
@@ -239,15 +239,15 @@ test('a version produced by the LLM needs the LLM, its version, the link and the
   assert.equal((await post(await payload({ form: { change: 'x'.repeat(1000) } }))).ok, true, '1000 characters are accepted');
 });
 
-test('size limits: 5 MB for the BOM, 5 MB for the conversation', async () => {
+test('size limits: 10 MB for the BOM, 10 MB for the conversation', async () => {
   const { post } = service();
-  const big = Buffer.from(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.7', padding: 'x'.repeat(5 * 1024 * 1024) }));
+  const big = Buffer.from(JSON.stringify({ bomFormat: 'CycloneDX', specVersion: '1.7', padding: 'x'.repeat(10 * 1024 * 1024) }));
   const r1 = await post(await payload({ bytes: big, sign: false }));
   assert.equal(r1.code, 'too-large');
-  assert.match(r1.message, /BOM file is larger than 5 MB/);
-  const r2 = await post(await payload({ form: { conversation: 'é'.repeat(2.6 * 1024 * 1024) } }));
+  assert.match(r1.message, /BOM file is larger than 10 MB/);
+  const r2 = await post(await payload({ form: { conversation: 'é'.repeat(5.1 * 1024 * 1024) } }));
   assert.equal(r2.code, 'too-large', 'the limit counts UTF-8 bytes, not characters');
-  const r3 = await post(await payload({ form: { conversation: 'x'.repeat(5 * 1024 * 1024 - 10) } }));
+  const r3 = await post(await payload({ form: { conversation: 'x'.repeat(10 * 1024 * 1024 - 10) } }));
   assert.equal(r3.ok, true, 'just under the limit is accepted');
 });
 

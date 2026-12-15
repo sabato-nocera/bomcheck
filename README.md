@@ -16,10 +16,10 @@ The [examples](examples) folder holds 133 example BOMs, built by category partit
 ## The form
 
 1. **Group ID**, written `COLOR_N` (e.g. `BLUE_4`)
-2. **BOM file** (up to 5 MB)
+2. **BOM file** (up to 10 MB)
 3. **What did you change since your previous check and why?** (up to 1,000 characters)
 4. **How was this version produced?** Generated or changed by the LLM, or edited by hand. The page reminds students that if they changed the LLM's output by hand, they submit the LLM's output first, as it is, and then their edited version.
-5. Only for a version produced by the LLM, and shown only then: **LLM** (e.g. ChatGPT), **LLM version** (e.g. GPT-5), **Link to the LLM conversation**, and **the LLM conversation**, pasted whole (up to 5 MB).
+5. Only for a version produced by the LLM, and shown only then: **LLM** (e.g. ChatGPT), **LLM version** (e.g. GPT-5), **Link to the LLM conversation**, and **the LLM conversation**, pasted whole (up to 10 MB).
 
 All fields are required. After each saved submission the form starts empty again, except for the group ID, which the page keeps in memory while the tab is open. Group IDs are matched ignoring case, spaces, hyphens and leading zeros (`blue 4`, `Blue-4` and `BLUE_04` are all `BLUE_4`). Only IDs listed in the storage service's Groups sheet are accepted, plus every `DEMO_N` (`DEMO_0`, `DEMO_1`, …), which is stored apart from the study data.
 

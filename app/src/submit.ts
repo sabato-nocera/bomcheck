@@ -8,8 +8,8 @@
 // The BOM file is compressed on its own as well, so that its exact bytes are stored.
 import type { CheckResult, StoredSummary } from '@bomcheck/checker/meta';
 
-export const MAX_BOM_BYTES = 5 * 1024 * 1024;
-export const MAX_CONVERSATION_BYTES = 5 * 1024 * 1024;
+export const MAX_BOM_BYTES = 10 * 1024 * 1024;
+export const MAX_CONVERSATION_BYTES = 10 * 1024 * 1024;
 export const MAX_CHANGE_CHARS = 1000;
 export const MAX_LLM_CHARS = 100;
 export const MAX_LINK_CHARS = 2000;
