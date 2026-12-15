@@ -60,7 +60,7 @@ export const GUIDE: Record<ElementId, ElementGuide> = {
       'An approved algorithm (NIST FIPS 186-5): RS256/384/512 or PS256/384/512 with a key of at least 2048 bits, ES256/384/512, Ed25519 or Ed448. HS256/384/512 are not digital signatures.',
       'The public key (publicKey) or the signing certificate (certificatePath) inside the signature, so that anyone can verify it. A keyId alone cannot be verified.',
       'The signature must verify: if anything in the BOM changes after signing, it fails.',
-      'Simplest way: tick "Sign this BOM with this browser\'s key" before checking. bomcheck signs with ES256 and embeds the public key; sign last, after every other change.',
+      'bomcheck signs every BOM you submit that is valid CycloneDX 1.7 (ES256, with the public key embedded), and stores the signed copy with your submission. Any signature already in the file is replaced.',
     ],
     where: ['signature (top level, next to bomFormat and metadata)'],
     example: '"signature": {\n  "algorithm": "ES256",\n  "publicKey": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" },\n  "value": "…"\n}',

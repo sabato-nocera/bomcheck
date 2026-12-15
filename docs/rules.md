@@ -90,7 +90,7 @@ CISA 2026 defines the element as "a digital signature attributable to the SBOM a
 
 The result records each signer's algorithm, key fingerprint (SHA-256 of the RFC 7638 JWK thumbprint input) and certificate subject. bomcheck does not compare the signer with the SBOM Author: a key says nothing about a person's identity.
 
-The page signs the BOM itself by default (ES256, public key embedded): each browser gets one key pair, whose private key is stored as a non-extractable key in the browser and whose fingerprint is logged. A BOM signed in one browser verifies in any browser. Signing follows these rules:
+The page signs every submitted BOM itself (ES256, public key embedded), with a key pair created for that check only: the private key exists in the browser's memory during the check and is never stored. The signed copy is stored with the submission and verifies anywhere; the group ID of the submission, not the key, ties it to the group. Signing follows these rules:
 
 1. The selected file is checked as it is first. It is signed only if it passes stages 1 and 2; otherwise the result is that of the selected file and the page says why it was not signed.
 2. Signing rewrites the file (indented JSON, signature at the end) and replaces any earlier signature, valid or not.
@@ -121,4 +121,4 @@ Compared with `sbom-tools validate --standard cisa-2026`:
 
 ## Changing the rules
 
-Change the checker in `packages/checker`, add a test, and bump `RULES_VERSION` in `packages/checker/src/meta.ts`. Every result and every log entry records the rules version it was computed with.
+Change the checker in `packages/checker`, add a test, and bump `RULES_VERSION` in `packages/checker/src/meta.ts`. Every result and every stored submission records the rules version it was computed with.

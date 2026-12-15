@@ -1,10 +1,8 @@
 import type { WorkerRequest, WorkerResponse } from './worker';
 
-export const MAX_BYTES = 100 * 1024 * 1024;
-
 export type CheckOutcome = Omit<WorkerResponse, 'ok'>;
 
-/** Run the checker (and signing, if asked) in a Web Worker so large files do not freeze the page. */
+/** Run the checker and the signing in a Web Worker so large files do not freeze the page. */
 export function checkInWorker(req: WorkerRequest): Promise<CheckOutcome> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });

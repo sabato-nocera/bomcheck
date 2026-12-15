@@ -1,6 +1,5 @@
 import { CISA_DOCUMENT, GUIDE, type ElementId, type FieldState } from '@bomcheck/checker/meta';
 import { useState, type ReactNode } from 'react';
-import { track } from './track';
 
 export const STATE_INFO: Record<FieldState, { symbol: string; label: string; tone: 'good' | 'warning' | 'neutral' | 'serious' | 'critical' }> = {
   'asserted': { symbol: '✓', label: 'asserted', tone: 'good' },
@@ -51,7 +50,7 @@ export function StateLegend() {
 /** Full legend: symbol, name and meaning of each state, plus the other terms used in the result. */
 export function StateKey() {
   return (
-    <details className="key" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track('legend_opened')}>
+    <details className="key">
       <summary>Legend: what the states, scores and terms mean</summary>
       <table className="key-table">
         <tbody>
@@ -155,10 +154,10 @@ export function HowTo({ id }: { id: ElementId }) {
 }
 
 /** The CISA 2026 definition and sentences for an element, quoted, collapsed by default. */
-export function CisaText({ id, checkSeq }: { id: ElementId; checkSeq?: number }) {
+export function CisaText({ id }: { id: ElementId }) {
   const g = GUIDE[id];
   return (
-    <details className="cisa-text" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && track('cisa_text_opened', { check: checkSeq, element: id })}>
+    <details className="cisa-text">
       <summary>What CISA 2026 says</summary>
       <blockquote className="cisa">
         <p>
@@ -179,7 +178,7 @@ export function CisaText({ id, checkSeq }: { id: ElementId; checkSeq?: number })
 }
 
 /** A compact "Why and how" toggle (used in the components table). */
-export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId; checkSeq?: number; satisfied?: boolean }) {
+export function GuideToggle({ id, satisfied = false }: { id: ElementId; satisfied?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="guide-toggle">
@@ -188,7 +187,6 @@ export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
-          if (!open) track('guide_opened', { check: checkSeq, element: id });
         }}
       >
         {open ? 'Hide' : satisfied ? 'Why and how' : 'How to fix'}
@@ -196,7 +194,7 @@ export function GuideToggle({ id, checkSeq, satisfied = false }: { id: ElementId
       {open && (
         <div className="guide">
           <HowTo id={id} />
-          <CisaText id={id} checkSeq={checkSeq} />
+          <CisaText id={id} />
         </div>
       )}
     </div>
@@ -240,17 +238,3 @@ export function formatTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
-export function downloadText(name: string, text: string, type = 'text/plain'): void {
-  downloadBlob(name, new Blob([text], { type }));
-}
-
-export function downloadBlob(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-}

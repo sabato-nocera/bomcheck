@@ -1,224 +1,201 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
-import JSZip from 'jszip';
-import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult, type StoredSummary } from '@bomcheck/checker/meta';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { RULES_VERSION, BOMCHECK_VERSION, type CheckResult } from '@bomcheck/checker/meta';
 import { BUILD, BUILD_LABEL } from './build';
-import { MAX_BYTES, checkInWorker } from './check';
-import { allEntries, allVersions, append, exportLog, loadSigningKey, logStatus, saveVersion, sha256Hex, versionBytes, type LogEntry } from './log';
+import { checkInWorker } from './check';
 import { ComponentsTab, ElementsTab, ResultSummary, StoppedView } from './ResultView';
-import { History } from './History';
-import { Notice, Spinner, downloadBlob, formatBytes, formatTime } from './ui';
-import { startTracking, track } from './track';
-import { prepareSigning, shortFp } from './signing';
+import { Notice, Spinner, formatBytes, formatTime } from './ui';
+import {
+  MAX_BOM_BYTES,
+  MAX_CHANGE_CHARS,
+  MAX_CONVERSATION_BYTES,
+  MAX_LINK_CHARS,
+  MAX_LLM_CHARS,
+  SubmitError,
+  encodeEnvelope,
+  encodeFile,
+  groupLooksValid,
+  isWebLink,
+  loadSubmitUrl,
+  normalizeGroup,
+  sendSubmission,
+  sha256Hex,
+  utf8Length,
+  type Envelope,
+  type ProducedBy,
+  type Receipt,
+} from './submit';
 
-type Step = 'idle' | 'reading' | 'checking' | 'saving' | 'zipping';
-const STEP_LABEL: Record<Step, string> = {
-  idle: '',
-  reading: 'Reading the file…',
-  checking: 'Checking…',
-  saving: 'Saving to the log…',
-  zipping: 'Preparing the ZIP…',
-};
+type Step = 'idle' | 'checking' | 'saving';
+const STEP_LABEL: Record<Step, string> = { idle: '', checking: 'Checking and signing…', saving: 'Saving your submission…' };
 
-export interface CheckDetail {
-  /** Name of the file as checked (".signed.json" when bomcheck signed it). */
-  file: string;
-  /** Name of the file the student selected, when bomcheck signed it. */
-  originalFile?: string;
-  bytes: number;
-  /** SHA-256 of the BOM as checked; the same file is in the ZIP and in versions/. */
-  sha256: string;
-  /** SHA-256 of the selected file before bomcheck signed it. */
-  originalSha256?: string;
-  /** Fingerprint of this browser's key, when bomcheck signed the BOM. */
-  signedWith?: string;
-  /** Why the BOM was not signed, when signing was on. */
-  notSigned?: string[];
-  note: string;
-  ms: number;
-  version: string;
-  rules: string;
-  build?: { commit: string; builtAt: string };
-  summary: StoredSummary;
-}
+const PRODUCED: [ProducedBy, string][] = [
+  ['llm', 'Generated or changed by the LLM'],
+  ['manual', 'Edited by hand'],
+  ['both', 'Both'],
+];
 
+/** One saved submission, as shown below the form. */
 interface Current {
+  n: number;
+  receipt: Receipt;
   fileName: string;
-  bytes: Uint8Array;
+  fileBytes: number;
+  sha256: string;
+  signed?: { sha256: string; bytes: number };
+  notSigned?: string[];
+  change: string;
   result: CheckResult;
-  entry: LogEntry;
-  zipName?: string;
 }
 
-type Tab = 'elements' | 'components' | 'history';
-
-const pad = (n: number) => String(n).padStart(2, '0');
-function stamp(iso: string): string {
-  const t = new Date(iso);
-  return `${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}`;
+/** A checked submission that is not saved yet: kept in memory so that it can be sent again. */
+interface Pending {
+  envelope: Envelope;
+  shown: Omit<Current, 'receipt'>;
 }
-const safeName = (name: string) => name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'bom.json';
 
-const ZIP_README = `bomcheck ZIP
-============
+interface Failure {
+  message: string;
+  /** Sending the same submission again may work (network, server, busy). */
+  retry: boolean;
+}
 
-<file>.json     the BOM exactly as it was checked (signed by bomcheck when its name ends in .signed.json)
-result.json     the full result of this check
-log.json        this browser's log: every check and page event, each entry chained to the
-                previous one by SHA-256 (see "hash" in log.json)
-versions/       every distinct BOM checked in this browser, named <first seen>-<sha256 prefix>-<file>;
-                "check" entries in log.json give each version's full SHA-256
+type Tab = 'elements' | 'components';
 
-bomcheck ${BOMCHECK_VERSION}, rules ${RULES_VERSION}, build ${BUILD.commit} (built ${BUILD.builtAt || 'locally'})
-`;
+const RETRYABLE = new Set(['network', 'server', 'busy', 'server-error']);
 
-let started = false;
+function newId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+let counter = 0;
 
 export function App() {
+  const [submitUrl, setSubmitUrl] = useState<string | null | undefined>(undefined);
+  // Kept between checks while the tab is open (in memory only).
+  const [group, setGroup] = useState('');
+  const [link, setLink] = useState('');
+  const [llm, setLlm] = useState('');
+  // Cleared after each saved submission.
   const [file, setFile] = useState<File | null>(null);
   const [inputKey, setInputKey] = useState(0);
-  const [note, setNote] = useState('');
-  const [sign, setSign] = useState(true);
-  const [keyFp, setKeyFp] = useState<string | null>(null);
+  const [change, setChange] = useState('');
+  const [producedBy, setProducedBy] = useState<ProducedBy | null>(null);
+  const [conversation, setConversation] = useState('');
+
   const [step, setStep] = useState<Step>('idle');
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
   const [current, setCurrent] = useState<Current | null>(null);
-  const [status, setStatus] = useState<{ startedAt?: string; checks: number; persistent: boolean } | null>(null);
-  const [entries, setEntries] = useState<LogEntry[]>([]);
   const [dragging, setDragging] = useState(false);
   const [formOpen, setFormOpen] = useState(true);
   const [tab, setTab] = useState<Tab>('elements');
-  const busy = step !== 'idle';
   const resultRef = useRef<HTMLDivElement>(null);
-
-  const refresh = useCallback(async () => {
-    setStatus(await logStatus());
-    setEntries(await allEntries());
-  }, []);
+  const busy = step !== 'idle';
 
   useEffect(() => {
-    if (!started) {
-      started = true;
-      startTracking();
-    }
-    void refresh();
-    void loadSigningKey().then((k) => k && setKeyFp(k.fingerprint));
-  }, [refresh]);
+    void loadSubmitUrl().then(setSubmitUrl);
+  }, []);
 
-  const pick = (f: File | null, how: string) => {
+  /** Any edit makes a failed submission stale: the next attempt checks the form again. */
+  const edited = () => {
+    if (pending) setPending(null);
+    if (failure) setFailure(null);
+  };
+
+  const pick = (f: File | null) => {
+    edited();
     setFile(f);
-    setError('');
-    if (f) {
-      setFormOpen(true);
-      track('file_selected', { file: f.name, bytes: f.size, type: f.type, how });
-    }
+    if (f) setFormOpen(true);
   };
 
-  const buildZip = async (c: Current): Promise<string> => {
-    const detail = c.entry.detail as CheckDetail;
-    await append('zip_downloaded', { check: c.entry.seq, file: c.fileName, sha256: detail.sha256 });
-    const log = await exportLog();
-    const zip = new JSZip();
-    const bomName = ['log.json', 'result.json', 'README.txt'].includes(c.fileName) ? `bom-${c.fileName}` : safeName(c.fileName);
-    zip.file(bomName, c.bytes);
-    zip.file('result.json', JSON.stringify({ ...c.result, tool: { ...c.result.tool, build: BUILD } }, null, 2));
-    zip.file('log.json', JSON.stringify(log, null, 2));
-    zip.file('README.txt', ZIP_README);
-    for (const v of await allVersions()) {
-      const got = await versionBytes(v.sha256);
-      if (got) zip.file(`versions/${stamp(v.firstSeen)}-${v.sha256.slice(0, 12)}-${safeName(v.name)}`, got.bytes);
-    }
-    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
-    const base = c.fileName.replace(/\.json$/i, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'bom';
-    const name = `bomcheck-${base}-${stamp(c.entry.at)}.zip`;
-    downloadBlob(name, blob);
-    return name;
+  // ---------------------------------------------------------------- validation
+  const groupId = normalizeGroup(group);
+  const needsChat = producedBy !== 'manual';
+  const conversationBytes = useMemo(() => utf8Length(conversation), [conversation]);
+  const fieldError = {
+    group: group.trim() && !groupLooksValid(groupId) ? 'Write your group ID as COLOR_N, for example BLUE_4.' : '',
+    file: file && file.size > MAX_BOM_BYTES ? `The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BOM_BYTES)}.` : '',
+    link: link.trim() && !isWebLink(link.trim()) ? 'Paste the whole link, starting with https://' : '',
+    conversation: conversationBytes > MAX_CONVERSATION_BYTES ? `The conversation is ${formatBytes(conversationBytes)}; the limit is ${formatBytes(MAX_CONVERSATION_BYTES)}.` : '',
   };
+  const missing = [
+    !group.trim() && 'your group ID',
+    !file && 'the BOM file',
+    !change.trim() && 'what you changed',
+    !producedBy && 'how this version was produced',
+    needsChat && !link.trim() && 'the link to the conversation',
+    needsChat && !conversation.trim() && 'the conversation',
+    !llm.trim() && 'the LLM and model',
+  ].filter((x): x is string => !!x);
+  const ready = !!submitUrl && missing.length === 0 && !Object.values(fieldError).some(Boolean);
 
-  const runCheck = async () => {
-    if (!file || !note.trim()) return;
-    setError('');
-    if (file.size > MAX_BYTES) {
-      setError(`The file is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_BYTES)}.`);
-      track('check_refused', { file: file.name, bytes: file.size, reason: 'too-large' });
-      return;
-    }
+  // ---------------------------------------------------------------- check and save
+  const save = async (p: Pending, url: string) => {
+    setStep('saving');
+    setFailure(null);
     try {
-      setStep('reading');
-      const original = new Uint8Array(await file.arrayBuffer());
-      const originalSha256 = await sha256Hex(original);
-      const key = sign ? await prepareSigning() : undefined;
-      if (key) setKeyFp(key.fingerprint);
-      setStep('checking');
-      const out = await checkInWorker({ bytes: original, sha256: originalSha256, sign: key ? { privateKey: key.privateKey, publicJwk: key.publicJwk } : undefined });
-      setStep('saving');
-      const bytes = out.signed?.bytes ?? original;
-      const sha256 = out.signed?.sha256 ?? originalSha256;
-      const name = out.signed ? `${file.name.replace(/\.json$/i, '')}.signed.json` : file.name;
-      await saveVersion(sha256, name, bytes);
-      const detail: CheckDetail = {
-        file: name,
-        ...(out.signed ? { originalFile: file.name, originalSha256, signedWith: key!.fingerprint } : {}),
-        ...(out.notSigned ? { notSigned: out.notSigned } : {}),
-        bytes: bytes.length,
-        sha256,
-        note: note.trim(),
-        ms: out.ms,
-        version: BOMCHECK_VERSION,
-        rules: RULES_VERSION,
-        build: BUILD,
-        summary: out.summary,
-      };
-      const entry = await append('check', detail);
-      const c: Current = { fileName: name, bytes, result: out.result, entry };
-      setCurrent(c);
-      setNote('');
+      const receipt = await sendSubmission(url, p.envelope);
+      setCurrent({ ...p.shown, receipt });
+      setPending(null);
       setFile(null);
       setInputKey((k) => k + 1);
+      setChange('');
+      setProducedBy(null);
+      setConversation('');
       setFormOpen(false);
-      setSign(true);
       setTab('elements');
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-      setStep('zipping');
-      try {
-        const zipName = await buildZip(c);
-        setCurrent({ ...c, zipName });
-      } catch (e) {
-        setError(`The check is saved, but the ZIP could not be prepared: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      await refresh();
     } catch (e) {
+      const code = e instanceof SubmitError ? e.code : 'server';
       const message = e instanceof Error ? e.message : String(e);
-      setError(message);
-      track('check_error', { file: file.name, bytes: file.size, message: message.slice(0, 300) });
+      setPending(RETRYABLE.has(code) ? p : null);
+      setFailure({ message, retry: RETRYABLE.has(code) });
     } finally {
       setStep('idle');
     }
   };
 
-  const downloadAgain = async () => {
-    if (!current) return;
-    setStep('zipping');
+  const submit = async () => {
+    if (!ready || !file || !producedBy || !submitUrl) return;
+    setFailure(null);
+    setPending(null);
+    setStep('checking');
     try {
-      const zipName = await buildZip(current);
-      setCurrent({ ...current, zipName });
-      await refresh();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const sha256 = await sha256Hex(bytes);
+      const out = await checkInWorker({ bytes, sha256 });
+      const envelope = await encodeEnvelope({
+        clientId: newId(),
+        group: group.trim(),
+        form: { change: change.trim(), producedBy, link: link.trim(), llm: llm.trim(), conversation },
+        file: await encodeFile(file.name, bytes, sha256),
+        signed: out.signed ? { sha256: out.signed.sha256, text: out.signed.text } : null,
+        notSigned: out.notSigned ?? null,
+        result: out.result,
+        summary: out.summary,
+        tool: { name: 'bomcheck', version: BOMCHECK_VERSION, rules: RULES_VERSION, build: BUILD },
+        checkedAt: out.result.checkedAt,
+        ms: out.ms,
+      });
+      const shown: Pending['shown'] = {
+        n: ++counter,
+        fileName: file.name,
+        fileBytes: bytes.length,
+        sha256,
+        signed: out.signed ? { sha256: out.signed.sha256, bytes: out.signed.bytes } : undefined,
+        notSigned: out.notSigned,
+        change: change.trim(),
+        result: out.result,
+      };
+      await save({ envelope, shown }, submitUrl);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
+      setFailure({ message: e instanceof Error ? e.message : String(e), retry: false });
       setStep('idle');
     }
   };
 
-  const downloadVersion = async (sha256: string, fallbackName: string) => {
-    const v = await versionBytes(sha256);
-    if (!v) return false;
-    downloadBlob(v.name || fallbackName, new Blob([v.bytes as BlobPart], { type: 'application/json' }));
-    track('version_downloaded', { sha256 });
-    return true;
-  };
-
-  const detail = current?.entry.detail as CheckDetail | undefined;
-  const checks = entries.filter((e) => e.kind === 'check').length;
+  // ---------------------------------------------------------------- form
   const dropHandlers = {
     onDragOver: (e: DragEvent) => {
       e.preventDefault();
@@ -228,15 +205,32 @@ export function App() {
     onDrop: (e: DragEvent) => {
       e.preventDefault();
       setDragging(false);
-      if (!busy && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0], 'drop');
+      if (!busy && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
     },
   };
+
+  const failureBox = failure && (
+    <Notice kind="error">
+      <strong>Not saved.</strong> {failure.message}
+      {failure.retry && pending && submitUrl && (
+        <>
+          {' '}
+          Your result appears once the submission is saved.
+          <div className="actions">
+            <button className="primary" disabled={busy} onClick={() => void save(pending, submitUrl)}>
+              Try again
+            </button>
+          </div>
+        </>
+      )}
+    </Notice>
+  );
 
   const form = (
     <section className="card" aria-labelledby="check-title">
       <div className="row">
         <h2 id="check-title" className="grow">
-          {current ? 'Check a new version' : 'Check a BOM'}
+          {current ? 'Check and submit a new version' : 'Check and submit a BOM'}
         </h2>
         {current && (
           <button className="link" onClick={() => setFormOpen(false)} disabled={busy}>
@@ -244,78 +238,155 @@ export function App() {
           </button>
         )}
       </div>
-      {status && !status.persistent && <Notice kind="error">This browser does not keep the log after the page is closed. Keep the ZIP that downloads after each check.</Notice>}
+      {submitUrl === null && (
+        <Notice kind="error">bomcheck is not connected to the course server yet, so BOMs cannot be checked. (The server&rsquo;s address is missing from config.json.)</Notice>
+      )}
 
-      <div className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`} {...dropHandlers}>
-        <label htmlFor="bom-file" className="dropzone-label">
-          {file ? (
-            <>
-              <strong>{file.name}</strong> <span className="muted">({formatBytes(file.size)})</span>
-              <span className="muted small"> · choose another file or drop it here</span>
-            </>
-          ) : (
-            <>
-              <strong>Drop your BOM here</strong> <span className="muted">or click to choose a file</span>
-              <span className="muted small dropzone-hint">CycloneDX 1.7 JSON, up to 100 MB</span>
-            </>
-          )}
-        </label>
+      <Field id="group" label="Group ID" hint="Your group's colour and number, for example BLUE_4." error={fieldError.group}>
         <input
-          key={inputKey}
-          id="bom-file"
-          className="visually-hidden"
-          type="file"
-          accept=".json,application/json"
+          id="group"
+          type="text"
+          className="short"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={50}
+          value={group}
           disabled={busy}
-          onChange={(e) => pick(e.target.files?.[0] ?? null, 'picker')}
+          aria-describedby="group-hint"
+          onChange={(e) => {
+            edited();
+            setGroup(e.target.value);
+          }}
         />
-      </div>
+      </Field>
 
-      <label htmlFor="note">What did you change since your previous check?</label>
-      <p className="hint" id="note-hint">
-        One sentence, required. If this is your first check, just say so.
-        {checks === 0 && status && ' (This browser has no checks yet.)'}
-      </p>
-      <textarea id="note" aria-describedby="note-hint" maxLength={500} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} />
+      <Field id="bom-file" label="BOM file" error={fieldError.file}>
+        <div className={`dropzone${dragging ? ' dragging' : ''}${file ? ' has-file' : ''}`} {...dropHandlers}>
+          <label htmlFor="bom-file" className="dropzone-label">
+            {file ? (
+              <>
+                <strong>{file.name}</strong> <span className="muted">({formatBytes(file.size)})</span>
+                <span className="muted small"> · choose another file or drop it here</span>
+              </>
+            ) : (
+              <>
+                <strong>Drop your BOM here</strong> <span className="muted">or click to choose a file</span>
+                <span className="muted small dropzone-hint">CycloneDX 1.7 JSON, up to {formatBytes(MAX_BOM_BYTES)}</span>
+              </>
+            )}
+          </label>
+          <input key={inputKey} id="bom-file" className="visually-hidden" type="file" accept=".json,application/json" disabled={busy} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+        </div>
+      </Field>
 
-      <div className="sign-option">
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={sign}
-            disabled={busy}
-            onChange={(e) => {
-              setSign(e.target.checked);
-              track('sign_option_changed', { on: e.target.checked });
-            }}
-          />
-          Sign this BOM with this browser&rsquo;s key before checking
-        </label>
-        <p className="hint">
-          Adds the <strong>SBOM Author Signature</strong> (ES256, public key included, verifiable on any computer). Your file is checked first and signed only if it is valid
-          CycloneDX 1.7; any earlier signature is replaced. Hand in the signed file from the ZIP, and sign again after every edit.
-          {keyFp ? (
-            <>
-              {' '}
-              This browser&rsquo;s key: <span className="mono">{shortFp(keyFp)}</span>.
-            </>
-          ) : (
-            ' A key is created for this browser the first time you sign.'
-          )}
-        </p>
-      </div>
+      <Field id="change" label="What did you change since your previous check?" hint="One sentence. If this is your first check, just say so.">
+        <textarea
+          id="change"
+          aria-describedby="change-hint"
+          maxLength={MAX_CHANGE_CHARS}
+          value={change}
+          disabled={busy}
+          onChange={(e) => {
+            edited();
+            setChange(e.target.value);
+          }}
+        />
+      </Field>
+
+      <fieldset className="choices" disabled={busy}>
+        <legend>How was this version produced?</legend>
+        {PRODUCED.map(([value, label]) => (
+          <label key={value} className="radio">
+            <input
+              type="radio"
+              name="produced-by"
+              value={value}
+              checked={producedBy === value}
+              onChange={() => {
+                edited();
+                setProducedBy(value);
+              }}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+
+      <Field id="link" label="Link to the LLM conversation" optional={!needsChat} hint="The conversation's share link, starting with https://" error={fieldError.link}>
+        <input
+          id="link"
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={MAX_LINK_CHARS}
+          value={link}
+          disabled={busy}
+          aria-describedby="link-hint"
+          onChange={(e) => {
+            edited();
+            setLink(e.target.value);
+          }}
+        />
+      </Field>
+
+      <Field
+        id="conversation"
+        label="The LLM conversation"
+        optional={!needsChat}
+        hint={`Copy the whole conversation so far and paste it here, not only the latest messages.${conversation ? ` (${formatBytes(conversationBytes)})` : ''}`}
+        error={fieldError.conversation}
+      >
+        <textarea
+          id="conversation"
+          className="tall"
+          aria-describedby="conversation-hint"
+          value={conversation}
+          disabled={busy}
+          onChange={(e) => {
+            edited();
+            setConversation(e.target.value);
+          }}
+        />
+      </Field>
+
+      <Field id="llm" label="LLM and model" hint="For example: ChatGPT, GPT-5.">
+        <input
+          id="llm"
+          type="text"
+          className="short"
+          maxLength={MAX_LLM_CHARS}
+          value={llm}
+          disabled={busy}
+          aria-describedby="llm-hint"
+          onChange={(e) => {
+            edited();
+            setLlm(e.target.value);
+          }}
+        />
+      </Field>
 
       <div className="actions">
-        <button className="primary" disabled={busy || !file || !note.trim()} onClick={() => void runCheck()}>
-          Check{sign ? ' and sign' : ''}
+        <button className="primary" disabled={busy || !ready} onClick={() => void submit()}>
+          Check and submit
         </button>
-        {!busy && file && !note.trim() && <span className="muted small">Write the sentence above to enable the check.</span>}
-        {busy && <Spinner label={STEP_LABEL[step]} />}
+        {busy ? (
+          <Spinner label={STEP_LABEL[step]} />
+        ) : missing.length > 0 ? (
+          <span className="muted small">Still needed: {missing.join(', ')}.</span>
+        ) : (
+          groupLooksValid(groupId) && (
+            <span className="small">
+              You are submitting as <strong>{groupId}</strong>.
+            </span>
+          )
+        )}
       </div>
-      {error && <Notice kind="error">{error}</Notice>}
+      {failureBox}
     </section>
   );
 
+  // ---------------------------------------------------------------- page
   return (
     <>
       <header className="topbar">
@@ -328,40 +399,31 @@ export function App() {
         ) : (
           <div className={`newcheck${dragging ? ' dragging' : ''}`} {...dropHandlers}>
             <button className="primary" onClick={() => setFormOpen(true)}>
-              Check a new version
+              Check and submit a new version
             </button>
             <span className="muted small">or drop a file here</span>
-            {busy && <Spinner label={STEP_LABEL[step]} />}
-            {error && <Notice kind="error">{error}</Notice>}
           </div>
         )}
 
-        {current && detail && (
+        {current && (
           <div ref={resultRef} className="result-anchor">
             <section className="card">
-              <div className="row">
-                <div className="grow">
-                  <h2>
-                    Result <span className="muted small">· {formatTime(current.entry.at)}</span>
-                  </h2>
-                  <p className="small break">
-                    <strong>{current.fileName}</strong> · {formatBytes(current.bytes.length)} · <span className="muted">change:</span> {detail.note}
-                  </p>
-                </div>
-                <div className="zip-box">
-                  <button disabled={busy} onClick={() => void downloadAgain()}>
-                    Download ZIP again
-                  </button>
-                  <p className="small muted break">{current.zipName ? `Downloaded ${current.zipName}` : 'BOM, result, log and every earlier version.'}</p>
-                </div>
-              </div>
-              {detail.signedWith && <p className="small signed-note">✓ Signed in this browser with key {shortFp(detail.signedWith)}.</p>}
-              {detail.notSigned && (
+              <h2>
+                Result <span className="muted small">· {formatTime(current.receipt.receivedAt)}</span>
+              </h2>
+              <Notice kind="success">
+                Saved as submission <strong>#{current.receipt.seq}</strong> for <strong>{current.receipt.group}</strong> at {new Date(current.receipt.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+              </Notice>
+              <p className="small break">
+                <strong>{current.fileName}</strong> · {formatBytes(current.fileBytes)} · <span className="muted">change:</span> {current.change}
+              </p>
+              {current.signed && <p className="small signed-note">✓ Signed by bomcheck. The signed copy is stored with your submission.</p>}
+              {current.notSigned && (
                 <Notice kind="info">
-                  <strong>Not signed.</strong> {detail.notSigned[0]}
-                  {detail.notSigned.length > 1 && (
+                  <strong>Not signed.</strong> {current.notSigned[0]}
+                  {current.notSigned.length > 1 && (
                     <ul className="small">
-                      {detail.notSigned.slice(1).map((m, i) => (
+                      {current.notSigned.slice(1).map((m, i) => (
                         <li key={i}>{m}</li>
                       ))}
                     </ul>
@@ -371,12 +433,8 @@ export function App() {
               <ResultSummary result={current.result} />
               <details className="small muted">
                 <summary>File details</summary>
-                <p className="mono break">sha256 {detail.sha256}</p>
-                {detail.originalSha256 && (
-                  <p className="mono break">
-                    selected file {detail.originalFile}: sha256 {detail.originalSha256}
-                  </p>
-                )}
+                <p className="mono break">your file: sha256 {current.sha256}</p>
+                {current.signed && <p className="mono break">signed copy: sha256 {current.signed.sha256}</p>}
                 <p>
                   rules {current.result.tool.rules} · build {BUILD_LABEL}
                 </p>
@@ -384,7 +442,7 @@ export function App() {
             </section>
 
             {current.result.stoppedAt || !current.result.document ? (
-              <StoppedView key={current.entry.seq} result={current.result} />
+              <StoppedView key={current.n} result={current.result} />
             ) : (
               <section className="card tabs-card">
                 <div className="tabs" role="tablist">
@@ -392,35 +450,45 @@ export function App() {
                     [
                       ['elements', 'CISA elements'],
                       ['components', `Components (${current.result.components.length})`],
-                      ['history', `Your checks (${checks})`],
                     ] as [Tab, string][]
                   ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      role="tab"
-                      aria-selected={tab === id}
-                      onClick={() => {
-                        setTab(id);
-                        track('tab_opened', { tab: id });
-                      }}
-                    >
+                    <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
                       {label}
                     </button>
                   ))}
                 </div>
-                {tab === 'elements' && <ElementsTab result={current.result} checkSeq={current.entry.seq} />}
-                {tab === 'components' && <ComponentsTab result={current.result} checkSeq={current.entry.seq} />}
-                {tab === 'history' && <History entries={entries} onDownload={downloadVersion} bare />}
+                {tab === 'elements' && <ElementsTab key={current.n} result={current.result} />}
+                {tab === 'components' && <ComponentsTab key={current.n} result={current.result} />}
               </section>
             )}
           </div>
         )}
-
-        {(!current || current.result.stoppedAt || !current.result.document) && <History entries={entries} onDownload={downloadVersion} />}
       </main>
       <footer className="page-foot small muted">
         bomcheck {BOMCHECK_VERSION} · rules {RULES_VERSION} · build {BUILD_LABEL}
       </footer>
     </>
+  );
+}
+
+function Field({ id, label, hint, error, optional, children }: { id: string; label: string; hint?: string; error?: string; optional?: boolean; children: ReactNode }) {
+  return (
+    <div className="field">
+      <label htmlFor={id}>
+        {label}
+        {optional && <span className="muted small"> (optional for a version edited by hand)</span>}
+      </label>
+      {hint && (
+        <p className="hint" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
+      {children}
+      {error && (
+        <p className="field-error small" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

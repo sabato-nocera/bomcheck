@@ -1,7 +1,7 @@
 {
   "name": "bomcheck",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "workspaces": [
     "packages/checker",
@@ -9,8 +9,13 @@
   ],
   "scripts": {
     "postinstall": "node scripts/fetch-schemas.mjs",
-    "test": "npm -w packages/checker run test",
-    "build": "npm -w app run build"
+    "test": "npm -w packages/checker run test && npm run test:server",
+    "build": "npm -w app run build",
+    "test:server": "node --import tsx --test server/test/code.test.mjs",
+    "dev:server": "node --import tsx server/dev-server.mjs"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "tsx": "4.23.15"
+  }
 }

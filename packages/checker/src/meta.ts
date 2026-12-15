@@ -7,7 +7,7 @@ export type * from './types.js';
 export type { StoredSummary } from './summary.js';
 export type { ResultDiff, FieldChange } from './diff.js';
 
-export const BOMCHECK_VERSION = '0.1.0';
+export const BOMCHECK_VERSION = '0.2.0';
 /** Bump when a rule changes, so stored results can be told apart. */
 export const RULES_VERSION = 'cisa2026-cdx1.7-r8';
 export const REQUIRED_SPEC_VERSION = '1.7';

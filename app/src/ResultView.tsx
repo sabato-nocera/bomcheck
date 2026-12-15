@@ -15,7 +15,6 @@ import {
   type FieldState,
 } from '@bomcheck/checker/meta';
 import { CisaText, GuideToggle, HowTo, Score, StateKey, StatePill, cleanMessage } from './ui';
-import { track } from './track';
 
 const PAGE = 50;
 const AFFECTED_SHOWN = 10;
@@ -282,7 +281,7 @@ function Found({ result, id }: { result: CheckResult; id: ElementId }) {
   );
 }
 
-function ElementRow({ result, id, open, onToggle, checkSeq }: { result: CheckResult; id: ElementId; open: boolean; onToggle: () => void; checkSeq?: number }) {
+function ElementRow({ result, id, open, onToggle }: { result: CheckResult; id: ElementId; open: boolean; onToggle: () => void }) {
   const st = statusOf(result, id);
   return (
     <li className={`element${open ? ' open' : ''}${st.ok ? '' : ' bad'}`}>
@@ -302,20 +301,19 @@ function ElementRow({ result, id, open, onToggle, checkSeq }: { result: CheckRes
           <Found result={result} id={id} />
           <h4>{st.ok ? 'What is accepted' : 'How to fix'}</h4>
           <HowTo id={id} />
-          <CisaText id={id} checkSeq={checkSeq} />
+          <CisaText id={id} />
         </div>
       )}
     </li>
   );
 }
 
-export function ElementsTab({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+export function ElementsTab({ result }: { result: CheckResult }) {
   const [open, setOpen] = useState<ElementId | null>(null);
   const [onlyBad, setOnlyBad] = useState(false);
   const toggle = (id: ElementId) => {
     const next = open === id ? null : id;
     setOpen(next);
-    if (next) track('element_opened', { check: checkSeq, element: id });
   };
   const group = (title: string, ids: ElementId[]) => {
     const visible = onlyBad ? ids.filter((id) => !statusOf(result, id).ok) : ids;
@@ -329,7 +327,7 @@ export function ElementsTab({ result, checkSeq }: { result: CheckResult; checkSe
         ) : (
           <ul className="elements">
             {visible.map((id) => (
-              <ElementRow key={id} result={result} id={id} open={open === id} onToggle={() => toggle(id)} checkSeq={checkSeq} />
+              <ElementRow key={id} result={result} id={id} open={open === id} onToggle={() => toggle(id)} />
             ))}
           </ul>
         )}
@@ -352,7 +350,7 @@ export function ElementsTab({ result, checkSeq }: { result: CheckResult; checkSe
 
 // ---------------------------------------------------------------- components
 
-export function ComponentsTab({ result, checkSeq }: { result: CheckResult; checkSeq?: number }) {
+export function ComponentsTab({ result }: { result: CheckResult }) {
   const [show, setShow] = useState<'problems' | 'all'>('problems');
   const [category, setCategory] = useState('all');
   const [type, setType] = useState('all');
@@ -382,7 +380,6 @@ export function ComponentsTab({ result, checkSeq }: { result: CheckResult; check
   const changeFilter = (name: string, value: string, set: (v: never) => void) => {
     set(value as never);
     setPage(0);
-    track('filter_changed', { check: checkSeq, filter: name, value });
   };
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice(page * PAGE, page * PAGE + PAGE);
@@ -406,7 +403,6 @@ export function ComponentsTab({ result, checkSeq }: { result: CheckResult; check
             setSearch(e.target.value);
             setPage(0);
           }}
-          onBlur={() => search && track('filter_changed', { check: checkSeq, filter: 'search', value: search.slice(0, 80) })}
           aria-label="Search components"
         />
         <details className="more-filters">
@@ -469,12 +465,10 @@ export function ComponentsTab({ result, checkSeq }: { result: CheckResult; check
                 <ComponentRow
                   key={c.index}
                   c={c}
-                  checkSeq={checkSeq}
                   open={open === c.index}
                   onToggle={() => {
                     const next = open === c.index ? null : c.index;
                     setOpen(next);
-                    if (next !== null) track('component_expanded', { check: checkSeq, path: c.path });
                   }}
                 />
               ))}
@@ -532,7 +526,7 @@ export function ComponentsTab({ result, checkSeq }: { result: CheckResult; check
   );
 }
 
-function ComponentRow({ c, open, onToggle, checkSeq }: { c: ComponentResult; open: boolean; onToggle: () => void; checkSeq?: number }) {
+function ComponentRow({ c, open, onToggle }: { c: ComponentResult; open: boolean; onToggle: () => void }) {
   return (
     <>
       <tr
@@ -581,7 +575,7 @@ function ComponentRow({ c, open, onToggle, checkSeq }: { c: ComponentResult; ope
                         {cleanMessage(m, LABELS[id])}
                       </div>
                     ))}
-                    {fails(f) && <GuideToggle id={id} checkSeq={checkSeq} />}
+                    {fails(f) && <GuideToggle id={id} />}
                   </li>
                 );
               })}
